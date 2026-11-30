@@ -36,6 +36,7 @@ $script:GlacierExcludes = @(
     '/Server Backup/configs/claude/file-history/**'
     '/Server Backup/configs/claude/paste-cache/**'
     '/Server Backup/configs/claude/history*.jsonl'
+    '/Server Backup/workspace/claude/claude-code-archive/**'
     '/Backups/home_assistant_backup_emergency_kit*'
     '/Backups/Shelby reMarkable/home-root/.local/share/remarkable/user-auth/**'
 )
