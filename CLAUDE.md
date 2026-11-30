@@ -33,7 +33,13 @@ job runs** (`adb_verify`, `card_conflicts`, `newest_copy`, ...), **bump that typ
 
 - `backup_config.yaml` is gitignored and loaded once when the app starts. Config edits take
   effect after savesheet is restarted. A GUI save rewrites the file without its comments.
-- The rclone jobs' `--suffix` versioning is deliberate: it keeps every revision.
+- The rclone jobs' `--suffix` versioning is deliberate: it keeps every revision. Version growth is
+  an expected cost, so raise disk pressure as a capacity question, never as "drop `--suffix`".
+- Backups never delete. Do not add a version prune, a cleanup of old copies, or a mode that
+  removes files from a destination unless the owner asks for that specific deletion ("storage is
+  supposed to only get cheaper", 2026-11-12).
+- Green means the job's last success was within a rolling 24 hours (`utils.is_fresh`), not "today",
+  and the Depends On warning uses the same window. Keep the two in step.
 - Glacier uses the write-only IAM user `glacier-writer`, whose key is in `.env` as `RCLONE_CONFIG_GLACIER_*`
   (see `tools/glacier/`). Never put an admin AWS key back in `.env`. After each yearly run, seal the new
   bucket with `tools/glacier/glacier_seal.sh` (needs a root `aws login`). Details: the wiki's `backups.md`.
@@ -41,4 +47,8 @@ job runs** (`adb_verify`, `card_conflicts`, `newest_copy`, ...), **bump that typ
   and the `IOS_BACKUP_PASSWORD` line in `.env` must never be removed.
 - Filenames must survive NTFS (see `/nas/workspace/CLAUDE.md`).
 - The homelab wiki's live pages are `/shared-configs/wiki/docs/`, not the read-only mirror in
-  the home-server repo. Backup docs are on `backups.md` there.
+  the home-server repo. Backup docs are on `backups.md` there. Any change to a job, a tool or the
+  backup strategy gets that page and `changelog.md` updated in the same session, then
+  `scripts/sync-wiki.sh` in the home-server repo, committing only `wiki/` there.
+- This repository is public. No personal data in code, tests, commits or this file: device names,
+  paths and account details belong in the gitignored `backup_config.yaml` and `.env`.
