@@ -165,7 +165,11 @@ files_to_nas:
     transfers: 8
     buffer-size: 32M
     checksum: true
+    no-traverse: true              # destination on a network share: see below
+    no-update-dir-modtime: true
 ```
+
+**`--suffix` versioning depends on rclone being able to list the destination.** rclone 1.70 to at least 1.76 treats a destination folder it failed to list (a dropped SMB connection is enough) as empty: every file in it is copied again over the existing one, and **no suffixed old copy is kept**. For a destination on a network share set `no-traverse: true`, which looks each file up instead of listing the folder (a lookup that fails can still overwrite that one file), and `no-update-dir-modtime: true`, without which every folder's date is rewritten on each run. Reproduced both ways on rclone 1.75.0.
 
 Rclone jobs automatically append `--stats 5s --stats-one-line --stats-log-level NOTICE` and `--suffix ".<timestamp>"` for versioning. One-line stats rather than `--progress` because the latter redraws in place with terminal escapes, which the log panel cannot render; `--stats-log-level NOTICE` is required, not cosmetic: stats print at INFO while rclone's default log level is NOTICE, so without it the periodic line never appears. Set `stats`, `stats-one-line`, or `stats-log-level` in a job's `flags` to override any of them.
 
