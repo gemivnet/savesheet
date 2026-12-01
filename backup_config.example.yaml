@@ -102,6 +102,10 @@ jobs:
     flags:
       transfers: 8
       buffer-size: 32M
+      # Destination on a network share: without these, a folder rclone fails to list is overwritten
+      # with no --suffix copy (see README, rclone jobs).
+      no-traverse: true
+      no-update-dir-modtime: true
 
   # --- Rclone cloud sync ---
   files_to_google_drive:
