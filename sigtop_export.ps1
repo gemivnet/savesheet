@@ -27,11 +27,14 @@
     stable across runs, which is what stops the downstream rclone jobs
     (external_drive, files_to_nas, files_to_google_drive) re-copying unchanged
     attachments to the NAS, Drive and Glacier every cycle.
-  * Messages are rewritten in full every run: ~1.5 MB of text, and a full
-    rewrite is how edits and deletions in old conversations reach the
-    transcript. sigtop will not overwrite an existing transcript either, so they
-    are exported to a staging directory and moved over the top - which also
-    means a failed export leaves the previous transcripts intact.
+  * Messages are merged, never dropped (2026-11-29): sigtop only sees what
+    Signal still holds, and disappearing-message timers expire old messages, so a
+    plain overwrite lost them. Each run exports to a staging directory, then
+    backup_manager/signal_merge.py folds in every message the previous transcript
+    (and the -HistoryDir dated copies) has that the new export lacks; the same
+    message is taken from the new export, so edits and reactions still land. The
+    staged files are then moved over the top. If the export or the merge fails,
+    nothing is moved and the previous transcripts stay intact.
 
   Signal Desktop can stay open; sigtop only reads. A message that arrives during
   the run may miss this export and land in the next one.
@@ -51,6 +54,9 @@ param(
     [string[]]$MessageFormat = @("text"),
     # Signal Desktop's data directory. Empty = sigtop's own default (%APPDATA%\Signal).
     [string]$SignalDir = "",
+    # Optional: older dated transcript copies ("<name>.YYYYMMDD-HHMMSS.txt", as the NAS
+    # mirror's rclone --suffix keeps them) to fold in as well. See backup_manager\signal_merge.py.
+    [string]$HistoryDir = "",
     [switch]$SkipMessages,
     [switch]$SkipAttachments,
     # For a first run against an attachments directory that was exported WITHOUT -i:
@@ -219,6 +225,29 @@ if (-not $SkipMessages) {
         $written = @(Get-ChildItem -LiteralPath $stage -File -Force -ErrorAction SilentlyContinue)
         if ($written.Count -eq 0) {
             Log "export-messages produced no transcripts - the existing ones are untouched." "ERROR"
+            continue
+        }
+        # Never lose a message (George, 2026-11-29: "it should never delete"). sigtop only sees
+        # what Signal still holds and disappearing-message timers expire old ones, so moving the
+        # fresh export over the old one dropped them. Fold the previous transcript (and the
+        # -HistoryDir copies) into each staged file first. If the merge fails, nothing is moved.
+        $py = Join-Path $here ".venv\Scripts\python.exe"
+        if (-not (Test-Path -LiteralPath $py)) {
+            Log "Python not found at $py - cannot merge, existing transcripts left untouched." "ERROR"
+            continue
+        }
+        $mergeArgs = @("-m", "backup_manager.signal_merge", "--staging", $stage, "--dest", $dest)
+        if ($HistoryDir) { $mergeArgs += @("--history", $HistoryDir) }
+        Push-Location $here
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"
+        $mergeOut = & $py @mergeArgs 2>&1 | ForEach-Object { [string]$_ }
+        $mergeCode = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        Pop-Location
+        foreach ($line in $mergeOut) { Log "    merge> $line" }
+        if ($mergeCode -ne 0) {
+            Log "signal_merge failed (exit $mergeCode) - existing transcripts left untouched." "ERROR"
             continue
         }
         foreach ($f in $written) {
