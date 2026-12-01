@@ -32,7 +32,9 @@
     plain overwrite lost them. Each run exports to a staging directory, then
     backup_manager/signal_merge.py folds in every message the previous transcript
     (and the -HistoryDir dated copies) has that the new export lacks; the same
-    message is taken from the new export, so edits and reactions still land. The
+    message is taken from the new export, so edits and reactions still land.
+    Different messages that share sender, type and second (forwards, quick
+    bursts) are told apart by their content, so none of them is dropped. The
     staged files are then moved over the top. If the export or the merge fails,
     nothing is moved and the previous transcripts stay intact.
 
