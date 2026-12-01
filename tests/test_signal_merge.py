@@ -71,6 +71,51 @@ class Merge(unittest.TestCase):
         self.assertEqual(merged, transcript(A, B, C, D))
 
 
+class SameSecond(unittest.TestCase):
+    """Two different messages can share From, Type and Sent: forwards and quick bursts."""
+
+    ONE = msg("Bob (+2)", "Sat, 31 Oct 2026 10:00:00 -0500", "first of a burst")
+    TWO = msg("Bob (+2)", "Sat, 31 Oct 2026 10:00:00 -0500", "second of a burst")
+
+    def assert_holds(self, merged, *blocks):
+        """Exactly these messages; order inside one second is not promised."""
+        self.assertCountEqual(signal_merge.split_transcript(merged)[1], blocks)
+
+    def test_both_expired_are_both_kept(self):
+        merged, n = signal_merge.merge(transcript(D), [transcript(self.ONE, self.TWO)])
+        self.assertEqual(n, 2)
+        self.assertEqual(merged, transcript(self.ONE, self.TWO, D))
+
+    def test_the_one_that_expired_is_kept_beside_the_survivor(self):
+        merged, n = signal_merge.merge(transcript(self.ONE, D), [transcript(self.ONE, self.TWO)])
+        self.assertEqual(n, 1)
+        self.assert_holds(merged, self.ONE, self.TWO, D)
+
+    def test_rerun_adds_nothing(self):
+        old = transcript(self.ONE, self.TWO)
+        merged, _ = signal_merge.merge(transcript(D), [old])
+        again, n = signal_merge.merge(merged, [merged, old])
+        self.assertEqual((again, n), (merged, 0))
+
+    def test_identical_twins_are_both_kept_once(self):
+        merged, n = signal_merge.merge(transcript(D), [transcript(self.ONE, self.ONE), transcript(self.ONE)])
+        self.assertEqual(n, 2)
+        self.assertEqual(merged, transcript(self.ONE, self.ONE, D))
+
+    def test_a_new_reaction_does_not_duplicate_a_message(self):
+        reacted = msg("Bob (+2)", "Sat, 31 Oct 2026 10:00:00 -0500", "first of a burst",
+                      extra="Reaction: ❤️ from Alice")
+        merged, n = signal_merge.merge(transcript(reacted, self.TWO), [transcript(self.ONE, self.TWO)])
+        self.assertEqual((merged, n), (transcript(reacted, self.TWO), 0))
+
+    def test_older_copy_holding_only_the_other_message(self):
+        # the newest old copy shows the key is shared, so a lone older block is not "an edit"
+        merged, n = signal_merge.merge(transcript(self.ONE), [transcript(self.ONE), transcript(self.TWO),
+                                                              transcript(self.ONE, self.TWO)])
+        self.assertEqual(n, 1)
+        self.assert_holds(merged, self.ONE, self.TWO)
+
+
 class Main(unittest.TestCase):
     def test_merges_staging_against_dest_and_history(self):
         with tempfile.TemporaryDirectory() as tmp:

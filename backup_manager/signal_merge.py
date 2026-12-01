@@ -13,6 +13,7 @@ optionally, older versions of it kept by the NAS mirror's rclone --suffix as
 
 * A message is identified by its header lines - From, Type and Sent. The same message in
   both files is taken from the NEW export, so edits and reactions added since still land.
+  Where several messages share those lines, their content tells them apart.
 * A message only in an older copy is kept and put back in time order (by its Sent line).
 * Nothing that was in either file is dropped. A message "deleted for everyone" therefore
   also stays - that is the point of an archive.
@@ -21,14 +22,16 @@ optionally, older versions of it kept by the NAS mirror's rclone --suffix as
 
     python -m backup_manager.signal_merge --staging <dir> --dest <dir> [--history <dir>]
 
-Run by sigtop_export.ps1 (job signal_desktop). Changing behaviour here: bump
-JOB_LOGIC_VERSION["script"] in fingerprint.py, as for newest_copy.
+Run by sigtop_export.ps1 (job signal_desktop). Changing behaviour here: describe it in
+that script's header too. The script is fingerprinted for this job alone, so it shows
+Re-run; bumping JOB_LOGIC_VERSION["script"] would flag every script job, Glacier included.
 """
 from __future__ import annotations
 
 import argparse
 import re
 import sys
+from collections import Counter, defaultdict
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -77,23 +80,55 @@ def block_time(block: str) -> datetime | None:
     return None
 
 
+def block_content(block: str) -> str:
+    """The block without the header lines that change after sending (reactions, edit marker)."""
+    head, sep, body = block.partition("\n\n")
+    return "\n".join(h for h in head.split("\n") if not h.startswith(("Reaction:", "Edited:"))) + sep + body
+
+
+def missing_blocks(new_blocks: list[str], old_files: list[list[str]]) -> list[str]:
+    """The blocks of the old copies that the new export no longer has.
+
+    A key (From, Type, Sent) usually belongs to one message, so a changed body under it is an
+    edit and the new copy wins. Forwards and quick bursts give different messages the same
+    key; once any copy shows a key twice, its messages are matched by content instead."""
+    crowded = set()
+    for blocks in [new_blocks, *old_files]:
+        counts = Counter(block_key(b) for b in blocks)
+        crowded.update(k for k, n in counts.items() if n > 1)
+
+    have: dict[str, list[str]] = defaultdict(list)
+    for b in new_blocks:
+        have[block_key(b)].append(block_content(b))
+
+    extra: list[str] = []
+    for blocks in old_files:
+        # Each message already held answers for only one block of this copy.
+        unmatched = {k: list(have.get(k, ())) for k in crowded}
+        for b in blocks:
+            k = block_key(b)
+            if k in crowded:
+                content = block_content(b)
+                if content in unmatched[k]:
+                    unmatched[k].remove(content)
+                    continue
+            elif k in have:
+                continue
+            have[k].append(block_content(b))
+            extra.append(b)
+    return extra
+
+
 def merge(new_text: str, old_texts: list[str]) -> tuple[str, int]:
     """Merge old transcripts into the new one. Returns (merged text, messages restored)."""
     preamble, new_blocks = split_transcript(new_text)
-    have = {block_key(b) for b in new_blocks}
-    extra: dict[str, str] = {}
-    for old in old_texts:
-        _, old_blocks = split_transcript(old)
-        for b in old_blocks:
-            k = block_key(b)
-            if k not in have and k not in extra:
-                extra[k] = b
+    extra = missing_blocks(new_blocks, [split_transcript(old)[1] for old in old_texts])
     if not extra:
         return new_text, 0
 
     # Insert each restored block before the first new block that is later than it, keeping
     # the new export's own order intact. Blocks with no usable time go at the end.
-    restored = sorted(extra.values(), key=lambda b: (block_time(b) is None, block_time(b) or datetime.min))
+    restored = sorted(extra, key=lambda b: (block_time(b) is None, block_time(b) or datetime.min))
     out: list[str] = []
     i = 0
     for b in new_blocks:
@@ -107,7 +142,7 @@ def merge(new_text: str, old_texts: list[str]) -> tuple[str, int]:
         out.append(b)
     out.extend(restored[i:])
     text = "\n\n".join(([preamble] if preamble else []) + out) + "\n"
-    return text, len(extra)
+    return text, len(restored)
 
 
 def _read(path: Path) -> tuple[str, str]:
