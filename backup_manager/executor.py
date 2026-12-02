@@ -213,7 +213,7 @@ class JobExecutor:
                     self.on_complete(job.id, "failed", int(time.time() - start))
                     return
                 self._emit(f"> {cmd}\n")
-                line_filter = AdbsyncTreeFilter() if job.type == "adbsync" and "adbsync" in cmd.split('"')[1].lower() else None
+                line_filter = AdbsyncTreeFilter() if job.type == "adbsync" else None
                 exit_code = self._run_command(cmd, line_filter)
                 if exit_code != 0:
                     self._emit(f"\n[FAILED] Exit code: {exit_code}\n")
@@ -297,23 +297,18 @@ class JobExecutor:
         return str(resolve_path(path, self.base_dir))
 
     def _build_adbsync(self, job: Job) -> list[str]:
-        adbsync = self._resolve(self.tools.adbsync)
-        adb = self._resolve(self.tools.adb)
-        parts = [f'"{adbsync}" --adb-bin "{adb}"']
+        # adb_pull leaves out the files adb may not read (adbsync would stop at the first),
+        # runs adbsync, then adb_verify (adbsync compares mtimes only, so a pull cut short
+        # is never repaired), and fails the job if any file had to be left out.
+        parts = [f'"{console_python()}" -m backup_manager.adb_pull',
+                 f'--adbsync "{self._resolve(self.tools.adbsync)}"',
+                 f'--adb "{self._resolve(self.tools.adb)}"',
+                 f'--source "{job.source}" --dest "{job.destination}"']
         if job.adb_encoding:
             parts.append(f'--adb-encoding "{job.adb_encoding}"')
         for exc in job.exclude:
             parts.append(f'--exclude "{exc}"')
-        parts.append(f'pull "{job.source}" "{job.destination}"')
-        # adbsync compares mtimes only, so a pull cut short is never repaired: the short file
-        # is newer than the phone's. adb_verify re-pulls any copy whose size is wrong.
-        verify = [f'"{console_python()}" -m backup_manager.adb_verify --adb "{adb}"',
-                  f'--source "{job.source}" --dest "{job.destination}"']
-        if job.adb_encoding:
-            verify.append(f'--adb-encoding "{job.adb_encoding}"')
-        for exc in job.exclude:
-            verify.append(f'--exclude "{exc}"')
-        return [" ".join(parts), " ".join(verify)]
+        return [" ".join(parts)]
 
     def _build_mtp(self, job: Job) -> list[str]:
         mdc = self._resolve(self.tools.media_device_copier)

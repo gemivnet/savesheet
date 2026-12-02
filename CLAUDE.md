@@ -26,7 +26,7 @@ type, and the contents of the in-repo scripts it runs. The app records the finge
 last successful run in `backup_fingerprints.yaml`, and a job whose current fingerprint differs
 shows **Re-run** with "Never (changed)" (George, 2026-11-12). Config and script edits are picked up
 automatically. **When you change how the executor builds a job type's commands, or a helper module a
-job runs** (`adb_verify`, `card_conflicts`, `newest_copy`, ...), **bump that type in
+job runs** (`adb_pull`, `adb_verify`, `card_conflicts`, `newest_copy`, ...), **bump that type in
 `JOB_LOGIC_VERSION`**, or the change goes unflagged.
 
 ## Other rules
