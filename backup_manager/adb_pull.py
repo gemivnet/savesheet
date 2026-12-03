@@ -13,7 +13,8 @@ left a 0-byte file whose fresh mtime means adbsync never retries it.
 So before the pull this lists every file under the source that the adb shell cannot read
 (`[ -r ]` on the device, which is the same check `adb pull` hits) and passes each one to
 adbsync as an extra exclude, so the rest of the device is copied. Files the job's own
-excludes already cover are ignored. Then adb_verify runs as before. If anything was left
+excludes already cover are ignored. Then adb_verify runs as before, and adb_root fetches the
+left-out files on devices whose firmware ships a root service. If anything is still left
 out the job still ends failed, naming each file: those files are not backed up, and a
 green job would hide that.
 
@@ -29,7 +30,7 @@ import shlex
 import subprocess
 import sys
 
-from . import adb_verify
+from . import adb_root, adb_verify
 
 
 def unreadable_files(adb: str, source: str, encoding: str) -> list[str]:
@@ -111,6 +112,14 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.flush()
     if code != 0:
         return code
+
+    if skipped and adb_root.available(a.adb):
+        files = [(prefix + rel, root.joinpath(*rel.split("/"))) for rel in skipped]
+        print(f"[adb-pull] fetching {len(files)} file(s) through the device's root service", flush=True)
+        failed = adb_root.fetch(a.adb, files, a.adb_encoding)
+        for remote, reason in failed.items():
+            print(f"[adb-root] FAILED {remote}: {reason}", flush=True)
+        skipped = [rel for rel in skipped if prefix + rel in failed]
 
     if skipped:
         print(f"[adb-pull] FAILED: {len(skipped)} file(s) were not backed up because adb cannot "

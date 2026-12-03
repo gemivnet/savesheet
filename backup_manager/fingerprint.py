@@ -6,7 +6,7 @@ re-run it". A job's fingerprint is a hash of everything that decides what it doe
 * its settings (everything in backup_config.yaml except name, group and depends_on, which
   don't change what it copies);
 * JOB_LOGIC_VERSION for its type - bump that when changing how the executor builds that
-  type's commands, or a helper module the type runs (adb_pull and adb_verify for adbsync,
+  type's commands, or a helper module the type runs (adb_pull, adb_root and adb_verify for adbsync,
   card_conflicts for ffs, newest_copy for the HA script, ...);
 * the contents of the files it runs that live in this repo (script_path, post_script,
   ffs_batch), plus same-named siblings of a script in a subfolder
@@ -31,7 +31,7 @@ from .config import Job
 # Bump a type's number whenever its command builder (executor.py) or a helper it runs changes
 # behaviour, so every job of that type shows as needing a run.
 JOB_LOGIC_VERSION = {
-    "adbsync": 4,     # 2026-11-12: adb_verify size check after the pull; v3 lists via xargs (Retroid overflowed find -exec); v4 adb_pull skips + fails on unreadable files
+    "adbsync": 5,     # 2026-11-12: adb_verify size check after the pull; v3 lists via xargs (Retroid overflowed find -exec); v4 adb_pull skips + fails on unreadable files; v5 adb_root fetches them where the firmware has a root service
     "mtp": 1,
     "ios_backup": 1,
     "rclone": 1,

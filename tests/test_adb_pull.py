@@ -41,8 +41,10 @@ class Main(unittest.TestCase):
     ARGS = ["--adbsync", "adbsync", "--adb", "adb", "--source", "/s/", "--dest", "D",
             "--exclude", "*/cheats/*"]
 
-    def run_main(self, unreadable, adbsync_code=0, verify_code=0):
+    def run_main(self, unreadable, adbsync_code=0, verify_code=0, root=None):
         with mock.patch.object(adb_pull, "unreadable_files", return_value=unreadable), \
+             mock.patch.object(adb_pull.adb_root, "available", return_value=root is not None), \
+             mock.patch.object(adb_pull.adb_root, "fetch", return_value=root), \
              mock.patch("subprocess.call", return_value=adbsync_code) as call, \
              mock.patch.object(adb_pull.adb_verify, "main", return_value=verify_code) as verify:
             code = adb_pull.main(self.ARGS)
@@ -62,6 +64,12 @@ class Main(unittest.TestCase):
         cmd = call.call_args[0][0]
         self.assertIn("Android/data/x/state [[]1].sav", cmd)
         self.assertIn("Android/data/x/state [[]1].sav", verify.call_args[0][0])
+
+    def test_root_service_fetches_the_file_and_the_job_passes(self):
+        self.assertEqual(self.run_main(["/s/x.sav"], root={})[0], 0)
+
+    def test_root_fetch_failure_fails_the_job(self):
+        self.assertEqual(self.run_main(["/s/x.sav"], root={"/s/x.sav": "no"})[0], 1)
 
     def test_file_already_excluded_by_the_job_is_ignored(self):
         code, call, _ = self.run_main(["/s/RetroArch/cheats/a.cht"])
