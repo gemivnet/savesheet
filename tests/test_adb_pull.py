@@ -1,7 +1,6 @@
 import fnmatch
 import subprocess
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from backup_manager import adb_pull
