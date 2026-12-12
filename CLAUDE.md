@@ -45,6 +45,10 @@ job runs** (`adb_pull`, `adb_root`, `adb_verify`, `card_conflicts`, `newest_copy
   bucket with `tools/glacier/glacier_seal.sh` (needs a root `aws login`). Details: the wiki's `backups.md`.
 - The iOS backup password must never appear on a command line (the executor logs commands),
   and the `IOS_BACKUP_PASSWORD` line in `.env` must never be removed.
+- Before pushing, run CI's checks: `UV_CACHE_DIR=<scratch> uvx ruff check --select E9,F backup_manager tools tests try_backup_password.py`
+  and `python3 -m unittest discover -s tests -t .`. An unused import turned CI red on 2026-12-02 (fixed in edf5ba3).
+- `backup_history.yaml` keeps entries for jobs that no longer exist. Check `backup_config.yaml` before calling a job
+  stale: `nas_documents`, `nas_genealogy` and `nas_workspace` were merged into `nas_data` on 2026-11-12.
 - Filenames must survive NTFS (see `/nas/workspace/CLAUDE.md`).
 - The homelab wiki's live pages are `/shared-configs/wiki/docs/`, not the read-only mirror in
   the home-server repo. Backup docs are on `backups.md` there. Any change to a job, a tool or the
