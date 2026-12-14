@@ -19,7 +19,7 @@ class SanitizeJobId(unittest.TestCase):
         # The id goes into logs/<time>_<id>.log.
         self.assertEqual(utils.sanitize_job_id('Work: iPad / "Pro"?'), "work__ipad____pro__")
         self.assertEqual(utils.sanitize_job_id("Telefon."), "telefon_")
-        self.assertEqual(utils.sanitize_job_id("Lili telefonja é"), "lili_telefonja_é")
+        self.assertEqual(utils.sanitize_job_id("Régi telefonom é"), "régi_telefonom_é")
 
     def test_never_empty(self):
         self.assertEqual(utils.sanitize_job_id(""), "job")
