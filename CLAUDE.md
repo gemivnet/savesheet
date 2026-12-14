@@ -47,6 +47,8 @@ job runs** (`adb_pull`, `adb_root`, `adb_verify`, `card_conflicts`, `newest_copy
   and the `IOS_BACKUP_PASSWORD` line in `.env` must never be removed.
 - Before pushing, run CI's checks: `UV_CACHE_DIR=<scratch> uvx ruff check --select E9,F backup_manager tools tests try_backup_password.py`
   and `python3 -m unittest discover -s tests -t .`. An unused import turned CI red on 2026-12-02 (fixed in edf5ba3).
+  The server's `python3` has no tkinter, so the GUI tests (`test_close`, `test_app`) skip there; CI runs them. To run
+  them, or drive the real window, use uv's own Python (it ships Tk) in a scratch venv with PyYAML, under `xvfb-run -a`.
 - `backup_history.yaml` keeps entries for jobs that no longer exist. Check `backup_config.yaml` before calling a job
   stale: `nas_documents`, `nas_genealogy` and `nas_workspace` were merged into `nas_data` on 2026-11-12.
 - Filenames must survive NTFS (see `/nas/workspace/CLAUDE.md`).
