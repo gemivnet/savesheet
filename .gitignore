@@ -3,6 +3,8 @@ backup_config.yaml
 backup_config.yaml.bak-*
 backup_history.yaml
 backup_fingerprints.yaml
+# Left behind when a save to the share fails before the swap
+backup_*.yaml.tmp
 .env
 glacier-backup-*.log
 logs/

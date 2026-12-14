@@ -48,7 +48,15 @@ class App:
         self.root.after(0, self.main_frame.append_log, text)
 
     def _on_complete(self, job_id: str, status: str, duration: int) -> None:
-        self.history_mgr.record(job_id, status, duration)
+        try:
+            self.history_mgr.record(job_id, status, duration)
+        except OSError as e:
+            # The in-memory history has it and the next save writes it. Raising here used to
+            # be caught by the executor as a job error: a backup that had finished showed
+            # [ERROR], and the window never heard the job had ended, so it stayed "Running..."
+            # and the queue stopped.
+            self._on_output(f"[WARN] Could not save the backup history ({e}); "
+                            f"this run is recorded when the next one is.\n")
         # The fingerprint taken when the run started: the job as it actually ran.
         fp = self._run_fingerprints.pop(job_id, None)
         if status == "success" and fp:

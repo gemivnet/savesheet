@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -66,5 +67,10 @@ class HistoryManager:
             d["last_status"] = entry.last_status
             d["last_duration_seconds"] = entry.last_duration_seconds
             out[job_id] = d
-        with open(self.history_path, "w", encoding="utf-8") as f:
+        # Written beside it and swapped in. The file lives on a network share, and writing it
+        # in place meant a connection lost mid-write left it cut off: every job's history gone,
+        # and a file the next start could not load.
+        tmp = self.history_path.with_name(self.history_path.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
             yaml.dump(out, f, default_flow_style=False, sort_keys=False)
+        os.replace(tmp, self.history_path)
