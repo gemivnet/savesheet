@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -166,8 +167,12 @@ class ConfigManager:
         for job_id, job in self.jobs.items():
             jobs_dict[job_id] = job.to_dict()
         output = {"tools": tools_dict, "jobs": jobs_dict}
-        with open(self.config_path, "w", encoding="utf-8") as f:
+        # Written beside it and swapped in: the config sits on a network share, and a save
+        # cut off part-way in place could leave a file that still loads but has lost jobs.
+        tmp = self.config_path.with_name(self.config_path.name + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
             yaml.dump(output, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+        os.replace(tmp, self.config_path)
 
     def add_job(self, job: Job) -> None:
         self.jobs[job.id] = job
