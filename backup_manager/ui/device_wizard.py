@@ -382,14 +382,27 @@ class DeviceWizard(tk.Toplevel):
             adb_encoding=self.edit_job.adb_encoding if self.edit_job else "",
         )
 
+    def _save_job(self, job: Job) -> bool:
+        try:
+            if self.edit_job:
+                self.app.config_mgr.update_job(job)
+            else:
+                self.app.config_mgr.add_job(job)
+        except OSError as e:
+            messagebox.showerror(
+                "Save failed",
+                f"Could not write the config file:\n{e}\n\n"
+                "Your edit is not saved. Check the share is reachable and try again.",
+                parent=self)
+            return False
+        return True
+
     def _on_save(self) -> None:
         job = self._build_job_from_form()
         if not job:
             return
-        if self.edit_job:
-            self.app.config_mgr.update_job(job)
-        else:
-            self.app.config_mgr.add_job(job)
+        if not self._save_job(job):
+            return
         self.on_save()
         self.destroy()
 
@@ -397,10 +410,8 @@ class DeviceWizard(tk.Toplevel):
         job = self._build_job_from_form()
         if not job:
             return
-        if self.edit_job:
-            self.app.config_mgr.update_job(job)
-        else:
-            self.app.config_mgr.add_job(job)
+        if not self._save_job(job):
+            return
         self.on_save()
         self.destroy()
         # Trigger run on the main frame

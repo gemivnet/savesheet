@@ -29,10 +29,17 @@ class HistoryManager:
             if not self.history_path.exists():
                 self._data = {}
                 return
-            with open(self.history_path, "r", encoding="utf-8") as f:
-                raw = yaml.safe_load(f) or {}
+            try:
+                with open(self.history_path, "r", encoding="utf-8") as f:
+                    raw = yaml.safe_load(f) or {}
+            except yaml.YAMLError:
+                raw = {}
+            if not isinstance(raw, dict):
+                raw = {}
             self._data = {}
             for job_id, entry in raw.items():
+                if not isinstance(entry, dict):
+                    continue  # damaged entry: skip it, keep the app starting
                 self._data[job_id] = JobHistory(
                     last_success=entry.get("last_success"),
                     last_attempt=entry.get("last_attempt"),

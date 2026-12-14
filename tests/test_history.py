@@ -55,3 +55,17 @@ class History(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_load_survives_damaged_file(tmp_path):
+    from backup_manager.history import HistoryManager
+    p = tmp_path / "h.yaml"
+    p.write_text("good:\n  last_status: ok\nbad: just a string\n", encoding="utf-8")
+    m = HistoryManager(p)
+    m.load()
+    assert m.get("good").last_status == "ok"
+    assert m.get("bad").last_status == "never"
+    p.write_text("- a\n- b\n", encoding="utf-8")
+    m.load()
+    p.write_text("a: [unclosed\n", encoding="utf-8")
+    m.load()
