@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 from datetime import datetime, timezone
@@ -133,6 +134,16 @@ def relative_time(dt: datetime | str | None) -> str:
     return f"{years}y ago"
 
 
+def windows_safe(text: str) -> str:
+    """text with the characters NTFS refuses in a file name (< > : " / \\ | ? * and control
+    characters) replaced by "_", and no trailing dots or spaces. Windows will not create such
+    a file, and a copy of this folder on NTFS fails on it."""
+    out = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", text).rstrip(". ")
+    return out or "_"
+
+
 def sanitize_job_id(name: str) -> str:
-    """Convert a display name into a valid YAML key / job ID."""
-    return name.lower().replace(" ", "_").replace("'", "").replace("(", "").replace(")", "").replace("-", "_")
+    """Convert a display name into a valid YAML key / job ID. It ends up in file names
+    (logs/<time>_<id>.log), so anything but letters, digits and "_" becomes "_"."""
+    s = name.lower().replace(" ", "_").replace("'", "").replace("(", "").replace(")", "").replace("-", "_")
+    return re.sub(r"\W", "_", s) or "job"

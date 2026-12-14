@@ -15,6 +15,27 @@ class SanitizeJobId(unittest.TestCase):
     def test_lowercases_and_replaces_punctuation(self):
         self.assertEqual(utils.sanitize_job_id("George's Phone (Pixel)-2"), "georges_phone_pixel_2")
 
+    def test_nothing_windows_refuses_in_a_file_name_survives(self):
+        # The id goes into logs/<time>_<id>.log.
+        self.assertEqual(utils.sanitize_job_id('Work: iPad / "Pro"?'), "work__ipad____pro__")
+        self.assertEqual(utils.sanitize_job_id("Telefon."), "telefon_")
+        self.assertEqual(utils.sanitize_job_id("Lili telefonja é"), "lili_telefonja_é")
+
+    def test_never_empty(self):
+        self.assertEqual(utils.sanitize_job_id(""), "job")
+
+
+class WindowsSafe(unittest.TestCase):
+    def test_replaces_what_ntfs_refuses(self):
+        self.assertEqual(utils.windows_safe('a<b>c:d"e/f\\g|h?i*j\x01k'), "a_b_c_d_e_f_g_h_i_j_k")
+
+    def test_strips_trailing_dots_and_spaces(self):
+        self.assertEqual(utils.windows_safe("hol. ."), "hol")
+        self.assertEqual(utils.windows_safe("..."), "_")
+
+    def test_leaves_a_safe_name_alone(self):
+        self.assertEqual(utils.windows_safe("george_phone"), "george_phone")
+
 
 class ResolvePath(unittest.TestCase):
     def test_relative_is_joined_to_base(self):

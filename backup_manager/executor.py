@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable, TextIO
 
 from .config import Job, ToolPaths
-from .utils import console_python, local_exe, resolve_path
+from .utils import console_python, local_exe, resolve_path, windows_safe
 
 
 class AdbsyncTreeFilter:
@@ -153,7 +153,9 @@ class JobExecutor:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             self._prune_logs()
             stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-            path = self.log_dir / f"{stamp}_{job.id}.log"
+            # A job id typed into backup_config.yaml can hold anything; a ':' or '/' here
+            # would cost the run its log.
+            path = self.log_dir / f"{stamp}_{windows_safe(job.id)}.log"
             self._log_file = open(path, "w", encoding="utf-8", errors="replace")
             self._log_path = path
         except OSError as e:
