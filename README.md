@@ -283,6 +283,8 @@ Right-click a job → **Add to Queue** to run it after whatever is running. **Ru
 
 The dependency check happens when a job is queued. Jobs running or queued ahead of it count as met, because they will run first. If one of them then fails, the job that depended on it is **skipped** when its turn comes, with no prompt (the queue is meant to run unattended), and the rest of the queue carries on. A dependency problem you said yes to when queuing still runs. **Stop** asks whether to clear the queue as well; if you say no, the next job starts. The queue isn't saved, so it's empty when the app restarts.
 
+Closing the window while a job runs asks first. **Yes** stops the job (as **Stop** does, with the queue cleared), waits up to 20 seconds for it to end its log and record itself as failed, then quits. **No** leaves the window open and the backup running. Closing with only queued jobs left asks too, since the queue is lost.
+
 ### Logs
 
 Every run writes a full transcript to `logs/<timestamp>_<job_id>.log` next to the config — the command line, all stdout/stderr, and the exit code. The GUI panel shows the same stream but is cleared on **Clear** and lost on exit, so the file is what you go to after a failure you didn't watch. **Open Logs** in the toolbar opens the directory.

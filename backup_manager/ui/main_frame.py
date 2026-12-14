@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 import tkinter as tk
 from tkinter import ttk, messagebox
 from typing import TYPE_CHECKING
@@ -37,6 +38,7 @@ class MainFrame(ttk.Frame):
         self._skipped: set[str] = set()  # skipped from the queue this session, until run again
         self._running_id: str | None = None
         self._next_pending = False  # a retry of _start_next_queued is scheduled
+        self._closing = False  # the window is closing: start nothing new
 
         self._build_toolbar()
         self._build_job_list()
@@ -349,6 +351,8 @@ class MainFrame(ttk.Frame):
         self.refresh_job_list()
 
     def _start_next_queued(self) -> None:
+        if self._closing:
+            return
         if self._running_id:
             return  # a job is running; its on_job_complete starts the next one
         # on_complete fires from inside the executor's thread, so it may not have exited yet.
@@ -438,6 +442,45 @@ class MainFrame(ttk.Frame):
                                            "No stops only the running job; the queue then carries on."):
                 self._on_clear_queue()
         self.app.executor.cancel()
+
+    # How long closing waits for a stopped job to wind down and record itself.
+    CLOSE_WAIT_SECONDS = 20
+
+    def on_close(self) -> None:
+        """The window's close button. It used to quit on the spot, mid-backup, without asking:
+        the run's log just stopped, nothing went into the history, and the commands the job
+        had started were left with no one reading their output. Four logs from 2026-11-12 to
+        12-11 stop mid-run with no end line, which is what that leaves behind."""
+        if self._closing:
+            return
+        root = self.winfo_toplevel()
+        if not self.app.executor.is_running:
+            n = len(self._queue)
+            if n and not messagebox.askyesno(
+                    "Quit", f"{n} queued job{'s have' if n != 1 else ' has'} not run yet. "
+                            "The queue is not saved.\n\nQuit anyway?"):
+                return
+            root.destroy()
+            return
+        job = self.app.config_mgr.jobs.get(self._running_id) if self._running_id else None
+        name = job.name if job else "A backup"
+        if not messagebox.askyesno(
+                "Quit", f"{name} is still running.\n\nStop it and quit? The run is recorded as "
+                        "failed.\n\nNo keeps savesheet open and the backup running."):
+            return
+        self._closing = True
+        self._on_clear_queue()
+        self.append_log(f"[QUIT] Stopping {name} before closing\n")
+        self.app.executor.cancel()
+        self._close_when_stopped(time.monotonic() + self.CLOSE_WAIT_SECONDS)
+
+    def _close_when_stopped(self, deadline: float) -> None:
+        # Wait for the executor's thread, so the run ends its log and records itself as
+        # failed instead of vanishing with the window.
+        if self.app.executor.is_running and time.monotonic() < deadline:
+            self.after(200, self._close_when_stopped, deadline)
+            return
+        self.winfo_toplevel().destroy()
 
     def _on_add_device(self) -> None:
         from .device_wizard import DeviceWizard

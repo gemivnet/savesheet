@@ -41,6 +41,8 @@ class App:
 
         from .ui.main_frame import MainFrame
         self.main_frame = MainFrame(self.root, self)
+        # Tk's default for the close button is destroy(): the app quit at once mid-backup.
+        self.root.protocol("WM_DELETE_WINDOW", self.main_frame.on_close)
 
     def _on_output(self, text: str) -> None:
         self.root.after(0, self.main_frame.append_log, text)
