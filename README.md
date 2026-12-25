@@ -271,7 +271,7 @@ sigtop exits 1 when it skipped any attachment that was never downloaded to this 
 
 ### Archiving a job
 
-Set `group: archived` on a job for a device that is no longer in use. It moves out of DEVICES into its own ARCHIVED section, keeps its history and its record of where the backup lives, and can still be run. Remove it from other jobs' `depends_on` so they stop warning about it. The backed-up files are not touched.
+Set `group: archived` on a job for a device that is no longer in use. It moves out of Devices into its own Archived section, keeps its history and its record of where the backup lives, and can still be run. Remove it from other jobs' `depends_on` so they stop warning about it. The backed-up files are not touched.
 
 ### Dependencies
 

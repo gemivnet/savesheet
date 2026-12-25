@@ -107,7 +107,7 @@ class JobEditor(tk.Toplevel):
 
             # Excludes
             ttk.Label(scroll_frame, text="Exclude Patterns (one per line):").pack(anchor=tk.W, **pad)
-            self._exclude_text = tk.Text(scroll_frame, height=3, font=("Consolas", 9), width=50)
+            self._exclude_text = tk.Text(scroll_frame, height=3, width=50)
             self._exclude_text.pack(fill=tk.X, **pad)
             if job.exclude:
                 self._exclude_text.insert("1.0", "\n".join(job.exclude))
@@ -119,7 +119,7 @@ class JobEditor(tk.Toplevel):
 
             # Flags
             ttk.Label(scroll_frame, text="Flags (key=value, one per line):").pack(anchor=tk.W, **pad)
-            self._flags_text = tk.Text(scroll_frame, height=4, font=("Consolas", 9), width=50)
+            self._flags_text = tk.Text(scroll_frame, height=4, width=50)
             self._flags_text.pack(fill=tk.X, **pad)
             if job.flags:
                 lines = []
@@ -159,7 +159,7 @@ class JobEditor(tk.Toplevel):
         btn_frame = ttk.Frame(scroll_frame)
         btn_frame.pack(fill=tk.X, padx=10, pady=10)
         ttk.Button(btn_frame, text="Cancel", command=self.destroy).pack(side=tk.RIGHT)
-        ttk.Button(btn_frame, text="Save", command=self._on_save).pack(side=tk.RIGHT, padx=(0, 8))
+        ttk.Button(btn_frame, text="Save", command=self._on_save, style="Primary.TButton").pack(side=tk.RIGHT, padx=(0, 8))
         ttk.Button(btn_frame, text="Save & Run", command=self._on_save_and_run).pack(side=tk.RIGHT, padx=(0, 8))
 
     def _browse_dest(self) -> None:

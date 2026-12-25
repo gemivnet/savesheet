@@ -7,6 +7,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from typing import TYPE_CHECKING
 
+from . import theme
+
 if TYPE_CHECKING:
     from ..app import App
 
@@ -22,7 +24,7 @@ MAX_LOG_LINES = 5000
 
 class MainFrame(ttk.Frame):
     def __init__(self, parent: tk.Tk, app: App):
-        super().__init__(parent)
+        super().__init__(parent, style="Page.TFrame")
         self.app = app
         self.pack(fill=tk.BOTH, expand=True)
 
@@ -46,8 +48,8 @@ class MainFrame(ttk.Frame):
 
     # --- Toolbar ---
     def _build_toolbar(self) -> None:
-        toolbar = ttk.Frame(self)
-        toolbar.pack(fill=tk.X, padx=8, pady=(8, 4))
+        toolbar = ttk.Frame(self, style="Page.TFrame")
+        toolbar.pack(fill=tk.X, padx=theme.SPACE_2, pady=(theme.SPACE_2, theme.SPACE_1))
 
         ttk.Button(toolbar, text="+ Add Device", command=self._on_add_device).pack(side=tk.LEFT, padx=(0, 4))
         ttk.Button(toolbar, text="Debug Tools", command=self._on_debug_tools).pack(side=tk.LEFT, padx=(0, 4))
@@ -58,12 +60,12 @@ class MainFrame(ttk.Frame):
         self._clear_queue_btn = ttk.Button(toolbar, text="Clear Queue", command=self._on_clear_queue,
                                            state=tk.DISABLED)
         self._clear_queue_btn.pack(side=tk.RIGHT, padx=(0, 4))
-        self._queue_label = ttk.Label(toolbar, text="")
+        self._queue_label = ttk.Label(toolbar, text="", style="Page.TLabel")
         self._queue_label.pack(side=tk.RIGHT, padx=(0, 8))
 
     # --- Job List ---
     def _build_job_list(self) -> None:
-        list_frame = ttk.Frame(self)
+        list_frame = ttk.Frame(self, style="Page.TFrame")
         list_frame.pack(fill=tk.BOTH, expand=True, padx=8, pady=4)
 
         columns = ("status", "last_backup")
@@ -83,13 +85,13 @@ class MainFrame(ttk.Frame):
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
         # Tag styles
-        self.tree.tag_configure("group", font=("Segoe UI", 10, "bold"))
-        self.tree.tag_configure("idle", foreground="#555555")
-        self.tree.tag_configure("running", foreground="#0066cc")
-        self.tree.tag_configure("success", foreground="#228B22")
-        self.tree.tag_configure("failed", foreground="#cc0000")
-        self.tree.tag_configure("changed", foreground="#cc7a00")
-        self.tree.tag_configure("queued", foreground="#7a3db8")
+        self.tree.tag_configure("group", font=theme.STRONG)
+        self.tree.tag_configure("idle", foreground=theme.MUTED)
+        self.tree.tag_configure("running", foreground=theme.INFO_INK)
+        self.tree.tag_configure("success", foreground=theme.GOOD_INK)
+        self.tree.tag_configure("failed", foreground=theme.BAD_INK)
+        self.tree.tag_configure("changed", foreground=theme.WARN_INK)
+        self.tree.tag_configure("queued", foreground=theme.WARN_INK)
 
         # Context menu
         self._context_menu = tk.Menu(self.tree, tearoff=0)
@@ -146,13 +148,13 @@ class MainFrame(ttk.Frame):
     def _build_job_rows(self) -> None:
 
         groups = self.app.config_mgr.get_jobs_by_group()
-        group_labels = {"device": "DEVICES", "sync": "SYNC"}
+        group_labels = {"device": "Devices", "sync": "Sync"}
 
         for group_key in ["device", "sync"]:
             jobs = groups.get(group_key, [])
             if not jobs:
                 continue
-            label = group_labels.get(group_key, group_key.upper())
+            label = group_labels.get(group_key, group_key.capitalize())
             group_node = self.tree.insert("", tk.END, text=label, tags=("group",), open=True)
 
             for job in jobs:
@@ -188,7 +190,7 @@ class MainFrame(ttk.Frame):
             if group_key in ("device", "sync"):
                 continue
             # Archived jobs start collapsed: they are kept for the record, not run (George 2026-11-12).
-            group_node = self.tree.insert("", tk.END, text=group_key.upper(), tags=("group",),
+            group_node = self.tree.insert("", tk.END, text=group_key.capitalize(), tags=("group",),
                                           open=group_key != "archived")
             for job in jobs:
                 history = self.app.history_mgr.get(job.id)
@@ -215,17 +217,19 @@ class MainFrame(ttk.Frame):
 
     # --- Log Panel ---
     def _build_log_panel(self) -> None:
-        log_frame = ttk.LabelFrame(self, text="Log Output")
+        log_frame = ttk.LabelFrame(self, text="Log Output", style="Page.TLabelframe")
         log_frame.pack(fill=tk.BOTH, expand=True, padx=8, pady=(4, 8))
 
-        btn_frame = ttk.Frame(log_frame)
-        btn_frame.pack(fill=tk.X)
-        ttk.Button(btn_frame, text="Clear", command=self._clear_log).pack(side=tk.RIGHT, padx=4, pady=2)
+        body = ttk.Frame(log_frame, padding=(0, theme.SPACE_1, 0, 0))
+        body.pack(fill=tk.BOTH, expand=True)
 
-        self.log_text = tk.Text(log_frame, height=12, wrap=tk.WORD, state=tk.DISABLED,
-                                font=("Consolas", 9), bg="#1e1e1e", fg="#cccccc",
-                                insertbackground="#cccccc", selectbackground="#264f78")
-        log_scroll = ttk.Scrollbar(log_frame, orient=tk.VERTICAL, command=self.log_text.yview)
+        btn_frame = ttk.Frame(body)
+        btn_frame.pack(fill=tk.X)
+        ttk.Button(btn_frame, text="Clear", command=self._clear_log, style="Small.TButton").pack(side=tk.RIGHT, padx=4, pady=2)
+
+        self.log_text = tk.Text(body, height=12, wrap=tk.WORD, state=tk.DISABLED,
+                                **theme.OUTPUT_TEXT)
+        log_scroll = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=log_scroll.set)
         self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(4, 0), pady=(0, 4))
         log_scroll.pack(side=tk.RIGHT, fill=tk.Y, pady=(0, 4))

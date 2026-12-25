@@ -8,6 +8,7 @@ from tkinter import ttk
 from typing import TYPE_CHECKING
 
 from ..utils import console_python, resolve_path
+from . import theme
 
 if TYPE_CHECKING:
     from ..app import App
@@ -18,7 +19,6 @@ class DebugDialog(tk.Toplevel):
         super().__init__(parent)
         self.app = app
         self.title("Debug Tools")
-        self.geometry("700x450")
         self.transient(parent)
         self.grab_set()
 
@@ -40,9 +40,12 @@ class DebugDialog(tk.Toplevel):
         for text, cmd in buttons:
             ttk.Button(btn_frame, text=text, command=cmd).pack(side=tk.LEFT, padx=(0, 6))
 
+        # Wide enough for the whole row of buttons, whatever the font and screen scaling.
+        self.update_idletasks()
+        self.geometry(f"{max(700, btn_frame.winfo_reqwidth() + 20)}x450")
+
         ttk.Label(self, text="Output:").pack(anchor=tk.W, padx=10)
-        self._output = tk.Text(self, wrap=tk.WORD, font=("Consolas", 9),
-                               bg="#1e1e1e", fg="#cccccc", state=tk.DISABLED)
+        self._output = tk.Text(self, wrap=tk.WORD, state=tk.DISABLED, **theme.OUTPUT_TEXT)
         scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self._output.yview)
         self._output.configure(yscrollcommand=scrollbar.set)
         self._output.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(10, 0), pady=(4, 10))

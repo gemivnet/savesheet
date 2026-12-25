@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Callable
 
 from ..config import Job
 from ..utils import console_python, resolve_path, sanitize_job_id
+from . import theme
 
 if TYPE_CHECKING:
     from ..app import App
@@ -97,8 +98,7 @@ class DeviceWizard(tk.Toplevel):
         self._test_status.pack(side=tk.LEFT, padx=8)
 
         # --- Test output ---
-        self._test_output = tk.Text(c, height=4, wrap=tk.WORD, font=("Consolas", 9),
-                                    bg="#1e1e1e", fg="#cccccc", state=tk.DISABLED)
+        self._test_output = tk.Text(c, height=4, wrap=tk.WORD, state=tk.DISABLED, **theme.OUTPUT_TEXT)
         self._test_output.pack(fill=tk.X, **pad)
 
         # --- Name ---
@@ -173,7 +173,7 @@ class DeviceWizard(tk.Toplevel):
         # --- Excludes ---
         self._exclude_frame = ttk.Frame(c)
         ttk.Label(self._exclude_frame, text="Exclude Patterns (one per line):").pack(anchor=tk.W)
-        self._exclude_text = tk.Text(self._exclude_frame, height=3, font=("Consolas", 9), width=50)
+        self._exclude_text = tk.Text(self._exclude_frame, height=3, width=50)
         self._exclude_text.pack(fill=tk.X)
 
         # --- Dependencies ---
@@ -184,7 +184,7 @@ class DeviceWizard(tk.Toplevel):
         btn_frame = ttk.Frame(c)
         btn_frame.pack(fill=tk.X, padx=10, pady=10, side=tk.BOTTOM)
         ttk.Button(btn_frame, text="Cancel", command=self.destroy).pack(side=tk.RIGHT)
-        ttk.Button(btn_frame, text="Save", command=self._on_save).pack(side=tk.RIGHT, padx=(0, 8))
+        ttk.Button(btn_frame, text="Save", command=self._on_save, style="Primary.TButton").pack(side=tk.RIGHT, padx=(0, 8))
         self._run_btn = ttk.Button(btn_frame, text="Save & Run", command=self._on_save_and_run)
         self._run_btn.pack(side=tk.RIGHT, padx=(0, 8))
         if not self.edit_job:

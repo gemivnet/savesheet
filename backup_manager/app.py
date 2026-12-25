@@ -7,6 +7,7 @@ from .config import ConfigManager, Job
 from .executor import JobExecutor
 from .fingerprint import FingerprintStore, job_fingerprint
 from .history import HistoryManager
+from .ui import theme
 
 
 class App:
@@ -28,6 +29,7 @@ class App:
         self.root.title("Backup Manager")
         self.root.geometry("750x650")
         self.root.minsize(600, 450)
+        theme.apply(self.root)
 
         self.executor = JobExecutor(
             tools=self.config_mgr.tools,
