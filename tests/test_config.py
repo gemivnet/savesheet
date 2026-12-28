@@ -47,6 +47,43 @@ class Save(unittest.TestCase):
         again.load()
         self.assertEqual(sorted(again.jobs), [f"job{i}" for i in range(6)])
 
+    def test_a_change_made_to_the_file_meanwhile_is_not_overwritten(self):
+        ConfigManager(self.path).add_job(job(1))
+        window = ConfigManager(self.path)       # the app, left open
+        window.load()
+        other = ConfigManager(self.path)        # an edit made outside it
+        other.load()
+        other.jobs["job1"].flags = {"no-traverse": True}
+        other.save()
+        with self.assertRaises(OSError):
+            window.add_job(job(2))
+        again = ConfigManager(self.path)
+        again.load()
+        self.assertEqual(again.jobs["job1"].flags, {"no-traverse": True})
+
+    def test_two_saves_from_the_same_window_both_land(self):
+        cm = ConfigManager(self.path)
+        cm.load()
+        cm.add_job(job(1))
+        cm.add_job(job(2))
+        again = ConfigManager(self.path)
+        again.load()
+        self.assertEqual(sorted(again.jobs), ["job1", "job2"])
+
+    def test_an_edit_that_was_not_saved_is_not_kept_in_memory(self):
+        cm = ConfigManager(self.path)
+        cm.add_job(job(1))
+        cm.add_job(job(2))
+        edited = job(1)
+        edited.destination = "elsewhere"
+        with mock.patch("os.replace", side_effect=OSError(64, "The network name is no longer available")):
+            for change in (lambda: cm.update_job(edited), lambda: cm.add_job(job(3)),
+                           lambda: cm.delete_job("job1")):
+                with self.assertRaises(OSError):
+                    change()
+        self.assertEqual(list(cm.jobs), ["job1", "job2"])
+        self.assertEqual(cm.jobs["job1"].destination, "b")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -102,6 +102,10 @@ class ToolPaths:
     freefile_sync: str = "FreeFileSync.exe"
 
 
+class ConfigChanged(OSError):
+    """The config file is not the one this window loaded, so saving would undo someone's edit."""
+
+
 class ConfigManager:
     def __init__(self, config_path: Path):
         self.config_path = config_path
@@ -109,13 +113,15 @@ class ConfigManager:
         self.tools = ToolPaths()
         self.jobs: dict[str, Job] = {}
         self._raw: dict[str, Any] = {}
+        # The file as last read or written here; False until then.
+        self._on_disk: bytes | None | bool = False
 
     def load(self) -> None:
-        if not self.config_path.exists():
+        self._on_disk = self._read_disk()
+        if self._on_disk is None:
             self._raw = {"tools": {}, "jobs": {}}
             return
-        with open(self.config_path, "r", encoding="utf-8") as f:
-            self._raw = yaml.safe_load(f) or {"tools": {}, "jobs": {}}
+        self._raw = yaml.safe_load(self._on_disk.decode("utf-8")) or {"tools": {}, "jobs": {}}
         tools_data = self._raw.get("tools", {})
         if tools_data:
             self.tools = ToolPaths(
@@ -128,6 +134,12 @@ class ConfigManager:
         self.jobs = {}
         for job_id, job_data in self._raw.get("jobs", {}).items():
             self.jobs[job_id] = self._parse_job(job_id, job_data)
+
+    def _read_disk(self) -> bytes | None:
+        try:
+            return self.config_path.read_bytes()
+        except FileNotFoundError:
+            return None
 
     def _parse_job(self, job_id: str, data: dict[str, Any]) -> Job:
         return Job(
@@ -156,6 +168,13 @@ class ConfigManager:
         )
 
     def save(self) -> None:
+        # The app reads the config once, at start, and can stay open for days. Writing its copy
+        # over a file edited meanwhile silently took those edits out again.
+        disk = self._read_disk()
+        if self._on_disk is not False and disk is not None and disk != self._on_disk:
+            raise ConfigChanged(f"{self.config_path.name} was changed outside this window since it "
+                                "was loaded. Restart savesheet to load the new version, then make "
+                                "this edit again.")
         tools_dict = {
             "adb": self.tools.adb,
             "adbsync": self.tools.adbsync,
@@ -172,19 +191,28 @@ class ConfigManager:
         tmp = self.config_path.with_name(self.config_path.name + ".tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             yaml.dump(output, f, default_flow_style=False, sort_keys=False, allow_unicode=True)
+        written = tmp.read_bytes()
         os.replace(tmp, self.config_path)
+        self._on_disk = written
+
+    def _save_jobs(self, jobs: dict[str, Job]) -> None:
+        """Save with these jobs, or keep the ones there were: a change reported as not saved
+        must not run from memory, or be written by the next save."""
+        before, self.jobs = self.jobs, jobs
+        try:
+            self.save()
+        except BaseException:
+            self.jobs = before
+            raise
 
     def add_job(self, job: Job) -> None:
-        self.jobs[job.id] = job
-        self.save()
+        self._save_jobs({**self.jobs, job.id: job})
 
     def update_job(self, job: Job) -> None:
-        self.jobs[job.id] = job
-        self.save()
+        self._save_jobs({**self.jobs, job.id: job})
 
     def delete_job(self, job_id: str) -> None:
-        self.jobs.pop(job_id, None)
-        self.save()
+        self._save_jobs({k: v for k, v in self.jobs.items() if k != job_id})
 
     def get_jobs_by_group(self) -> dict[str, list[Job]]:
         groups: dict[str, list[Job]] = {}
