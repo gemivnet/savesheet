@@ -93,18 +93,19 @@ def _coerce(dt: datetime | str | None) -> datetime | None:
     return dt
 
 
-def age_seconds(dt: datetime | str | None) -> int | None:
-    """Seconds since dt, or None if there is no usable timestamp."""
+def age_seconds(dt: datetime | str | None, as_of: datetime | None = None) -> int | None:
+    """Seconds from dt to as_of (default: now), or None if there is no usable timestamp."""
     parsed = _coerce(dt)
     if parsed is None:
         return None
-    return int((datetime.now(timezone.utc) - parsed).total_seconds())
+    return int(((as_of or datetime.now(timezone.utc)) - parsed).total_seconds())
 
 
-def is_fresh(dt: datetime | str | None) -> bool:
-    """True if dt is within the last 24 hours - a rolling window, not the calendar date.
+def is_fresh(dt: datetime | str | None, as_of: datetime | None = None) -> bool:
+    """True if dt is within the 24 hours before as_of (default: now) - a rolling window, not
+    the calendar date.
     A future timestamp (clock skew) counts as fresh: it has effectively just happened."""
-    seconds = age_seconds(dt)
+    seconds = age_seconds(dt, as_of)
     if seconds is None:
         return False
     return seconds < 24 * 3600

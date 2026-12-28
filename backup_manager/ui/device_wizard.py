@@ -392,7 +392,7 @@ class DeviceWizard(tk.Toplevel):
             messagebox.showerror(
                 "Save failed",
                 f"Could not write the config file:\n{e}\n\n"
-                "Your edit is not saved. Check the share is reachable and try again.",
+                "Your edit is not saved. If the share was unreachable, try again once it is back.",
                 parent=self)
             return False
         return True

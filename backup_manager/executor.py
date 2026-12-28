@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import threading
 import time
@@ -42,6 +43,26 @@ class AdbsyncTreeFilter:
         if body in self.HIDE:
             self.section = body
             return None
+        return line
+
+
+class MtpFailures:
+    """Notices the files MediaDeviceCopier could not copy.
+
+    Version 0.7.1 and older report a failed download as "skipped (unsupported file type)" and
+    exit 0 whatever happened, so a phone unplugged half-way through left a green job
+    (drittich/media-device-copier issue 22, fixed there in 0.8.0).
+    """
+    LOST = re.compile(r"File will be skipped: (.+)$")
+
+    def __init__(self) -> None:
+        self.lost: list[str] = []
+
+    def __call__(self, line: str) -> str:
+        m = self.LOST.search(line.rstrip("\r\n"))
+        # iPhones can list an object with no name at all; there is no file behind it.
+        if m and not m.group(1).endswith("\\"):
+            self.lost.append(m.group(1))
         return line
 
 
@@ -215,8 +236,17 @@ class JobExecutor:
                     self.on_complete(job.id, "failed", int(time.time() - start))
                     return
                 self._emit(f"> {cmd}\n")
-                line_filter = AdbsyncTreeFilter() if job.type == "adbsync" else None
+                line_filter: Callable[[str], str | None] | None = None
+                if job.type == "adbsync":
+                    line_filter = AdbsyncTreeFilter()
+                elif job.type == "mtp":
+                    line_filter = MtpFailures()
                 exit_code = self._run_command(cmd, line_filter)
+                if exit_code == 0 and isinstance(line_filter, MtpFailures) and line_filter.lost:
+                    lost = line_filter.lost
+                    self._emit(f"\n[ERROR] {len(lost)} file(s) were not copied from the device:\n"
+                               + "".join(f"  {name}\n" for name in lost))
+                    exit_code = 1
                 if exit_code != 0:
                     self._emit(f"\n[FAILED] Exit code: {exit_code}\n")
                     if keep_going and not self._cancel_flag.is_set():

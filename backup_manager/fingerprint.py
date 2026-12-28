@@ -32,10 +32,10 @@ from .config import Job
 # behaviour, so every job of that type shows as needing a run.
 JOB_LOGIC_VERSION = {
     "adbsync": 5,     # 2026-11-12: adb_verify size check after the pull; v3 lists via xargs (Retroid overflowed find -exec); v4 adb_pull skips + fails on unreadable files; v5 adb_root fetches them where the firmware has a root service
-    "mtp": 1,
+    "mtp": 2,         # a file the tool could not copy now fails the job
     "ios_backup": 1,
     "rclone": 1,
-    "ffs": 2,         # 2026-11-12: card_conflicts after the batch
+    "ffs": 3,         # 2026-11-12: card_conflicts after the batch; v3 it fails when the card is gone
     "script": 1,
 }
 

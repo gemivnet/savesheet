@@ -14,7 +14,8 @@ and different contents (compared by hashing the first and last MiB - enough to t
 photos or clips apart, and cheap, since after a DST change FAT reports every card file an
 hour off). Same-size photos are common: the NAS copy already holds different JPGs of
 identical size. Nothing is ever overwritten: if the timestamped name is taken by a
-different file, a counter is added. Re-runs are idempotent. Exits 1 if any copy fails.
+different file, a counter is added. Re-runs are idempotent. Exits 1 if any copy fails
+or if the card, or a folder on it, cannot be read.
 
     python -m backup_manager.card_conflicts "Sony RX1000.ffs_batch" [--dry-run]
 """
@@ -106,6 +107,14 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[card-conflicts] {a.batch.name} updates changed files itself; nothing to check")
         return 0
     checked = saved = failed = 0
+
+    def unlisted(e: OSError) -> None:
+        # os.walk skips a folder it cannot list without a word, and a new clip in it would
+        # then be lost at the next format.
+        nonlocal failed
+        failed += 1
+        print(f"[card-conflicts] FAILED to list {e.filename}: {e}")
+
     for _, right in folder_pairs(a.batch):
         # A copy cut off by Stop leaves a .part that every mirror would keep forever.
         for dirpath, _, names in os.walk(right):
@@ -117,9 +126,16 @@ def main(argv: list[str] | None = None) -> int:
                         pass
     for left, right in folder_pairs(a.batch):
         if not left.is_dir():
-            print(f"[card-conflicts] {left} not found; skipped")
+            if any(other.is_dir() for other, _ in folder_pairs(a.batch)):
+                print(f"[card-conflicts] {left} is not on this card; skipped")
+                continue
+            # FreeFileSync has just read it, so the card was unplugged. It says "completed"
+            # before this check has run, which is when a cable gets pulled.
+            print(f"[card-conflicts] FAILED: {left} is gone; its files were not checked. "
+                  "Reconnect the card and run the job again before formatting it")
+            failed += 1
             continue
-        for dirpath, dirs, files in os.walk(left):
+        for dirpath, dirs, files in os.walk(left, onerror=unlisted):
             dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS and not d.lower().startswith("recycle")]
             for name in files:
                 if name.lower() in SKIP_FILES:

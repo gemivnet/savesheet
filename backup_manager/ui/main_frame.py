@@ -4,6 +4,7 @@ import os
 import re
 import time
 import tkinter as tk
+from datetime import datetime, timezone
 from tkinter import ttk, messagebox
 from typing import TYPE_CHECKING
 
@@ -29,7 +30,6 @@ class MainFrame(ttk.Frame):
         self.pack(fill=tk.BOTH, expand=True)
 
         self._job_items: dict[str, str] = {}  # job_id -> treeview item id
-        self._session_completed: set[str] = set()  # jobs completed this session
         # Run queue (George, 2026-11-13: "one useful tool would be able to add a job to a
         # queue"). Jobs run one at a time, in order, each starting when the one before ends.
         self._queue: list[str] = []
@@ -37,6 +37,9 @@ class MainFrame(ttk.Frame):
         # OTHER dependency problem found when its turn comes (typically one queued ahead of it
         # that then failed) means it is skipped, not run.
         self._queue_accepted: dict[str, set[str]] = {}
+        # When each was queued: its dependencies need to have been fresh then. A wait behind an
+        # eleven-hour job must not age them out.
+        self._queued_at: dict[str, datetime] = {}
         self._skipped: set[str] = set()  # skipped from the queue this session, until run again
         self._running_id: str | None = None
         self._next_pending = False  # a retry of _start_next_queued is scheduled
@@ -45,6 +48,18 @@ class MainFrame(ttk.Frame):
         self._build_toolbar()
         self._build_job_list()
         self._build_log_panel()
+        self.after(self.REFRESH_MS, self._refresh_ages)
+
+    # A window left open must not keep last week's run green, or "Just now".
+    REFRESH_MS = 10 * 60 * 1000
+
+    def _refresh_ages(self) -> None:
+        try:
+            top = self.tree.yview()[0]
+            self.refresh_job_list()
+            self.tree.yview_moveto(top)
+        finally:
+            self.after(self.REFRESH_MS, self._refresh_ages)
 
     # --- Toolbar ---
     def _build_toolbar(self) -> None:
@@ -163,15 +178,15 @@ class MainFrame(ttk.Frame):
                 last = relative_time(history.last_success)
                 status = "Idle"
                 tag = "idle"
-                # A run from this session, or a recent enough one from any session:
-                # restarting the app does not make a 13-minute-old backup stale.
+                # Recent enough, whichever session ran it: restarting the app does not make a
+                # 13-minute-old backup stale, and leaving it open does not keep an old one fresh.
                 if self.app.job_changed(job):
                     # Edited since it last succeeded (settings, code or scripts): it counts
                     # as never run until it succeeds in its new form (George, 2026-11-12).
                     status = "Re-run"
                     tag = "changed"
                     last = "Never (changed)"
-                elif job.id in self._session_completed or is_fresh(history.last_attempt):
+                elif is_fresh(history.last_attempt):
                     if history.last_status == "success":
                         status = "Done"
                         tag = "success"
@@ -263,19 +278,21 @@ class MainFrame(ttk.Frame):
         self.log_text.configure(state=tk.DISABLED)
 
     # --- Actions ---
-    def _dependency_problems(self, job, assume_ok: set[str] = frozenset()) -> list[tuple[str, str]]:
+    def _dependency_problems(self, job, assume_ok: set[str] = frozenset(),
+                             as_of: datetime | None = None) -> list[tuple[str, str]]:
         """(dep_id, reason) for each dependency that isn't satisfied.
 
-        One is satisfied by a success this session, or by a last run that succeeded within 24
-        hours of a job that hasn't been edited since - restarting the app doesn't make an
+        One is satisfied by a last run that succeeded within 24 hours of a job that hasn't been
+        edited since, in this session or an earlier one - restarting the app doesn't make an
         hour-old phone backup stale (George, 2026-11-12). `assume_ok` are jobs that will run
         first (the running one and those queued ahead), so they count as satisfied for now.
+        `as_of` is when a queued job was queued; the 24 hours are counted back from then.
         """
         from ..utils import is_fresh, relative_time
         problems = []
         for dep_id in job.depends_on or []:
             dep = self.app.config_mgr.jobs.get(dep_id)
-            if not dep or dep_id in self._session_completed or dep_id in assume_ok:
+            if not dep or dep_id in assume_ok:
                 continue
             h = self.app.history_mgr.get(dep_id)
             if self.app.job_changed(dep):
@@ -283,7 +300,7 @@ class MainFrame(ttk.Frame):
             elif h.last_status != "success":
                 problems.append((dep_id, f"{dep.name}: last run {h.last_status}" if h.last_attempt
                                  else f"{dep.name}: never run"))
-            elif not is_fresh(h.last_success):
+            elif not is_fresh(h.last_success, as_of):
                 problems.append((dep_id, f"{dep.name}: last succeeded {relative_time(h.last_success)}"))
         return problems
 
@@ -331,6 +348,7 @@ class MainFrame(ttk.Frame):
         # Only the problems the user just said yes to. A dependency queued ahead isn't in here:
         # if it then fails, this job is skipped when its turn comes.
         self._queue_accepted[job_id] = {d for d, _ in problems}
+        self._queued_at[job_id] = datetime.now(timezone.utc)
         self._skipped.discard(job_id)
         self.append_log(f"[QUEUE] {job.name} queued (#{len(self._queue)})\n")
         self.refresh_job_list()
@@ -369,13 +387,15 @@ class MainFrame(ttk.Frame):
         while self._queue:
             job_id = self._queue.pop(0)
             accepted = self._queue_accepted.pop(job_id, set())
+            queued_at = self._queued_at.pop(job_id, None)
             job = self.app.config_mgr.jobs.get(job_id)
             if not job:
                 continue  # deleted while it waited
             # A dependency that was queued ahead and then failed is a reason to skip, not to
             # ask: the queue is for running unattended. Problems accepted when it was queued
             # still run, as the user chose.
-            new_problems = [p for d, p in self._dependency_problems(job) if d not in accepted]
+            new_problems = [p for d, p in self._dependency_problems(job, as_of=queued_at)
+                            if d not in accepted]
             if new_problems:
                 self._skipped.add(job_id)
                 self.append_log(f"[QUEUE] Skipped {job.name}: " + "; ".join(new_problems) + "\n")
@@ -406,12 +426,6 @@ class MainFrame(ttk.Frame):
         self.app.run_job(job)
 
     def on_job_complete(self, job_id: str, status: str, duration: int) -> None:
-        # Only a success satisfies depends_on. Counting every finished job let a mirror run
-        # without warning after the phone job it depends on had failed.
-        if status == "success":
-            self._session_completed.add(job_id)
-        else:
-            self._session_completed.discard(job_id)
         self._running_id = None
         self._stop_btn.configure(state=tk.DISABLED)
 
@@ -515,10 +529,14 @@ class MainFrame(ttk.Frame):
             messagebox.showwarning("Delete Job", f"'{job.name}' is running. Stop it first.")
             return
         if messagebox.askyesno("Delete Job", f"Delete '{job.name}'?"):
+            try:
+                self.app.config_mgr.delete_job(job_id)
+            except OSError as e:
+                messagebox.showerror("Delete Job", f"'{job.name}' was not deleted:\n{e}")
+                return
             if job_id in self._queue:
                 self._queue.remove(job_id)
                 self._queue_accepted.pop(job_id, None)
-            self.app.config_mgr.delete_job(job_id)
             self.refresh_job_list()
 
     def _on_right_click(self, event: tk.Event) -> None:

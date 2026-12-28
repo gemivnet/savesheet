@@ -275,7 +275,7 @@ Set `group: archived` on a job for a device that is no longer in use. It moves o
 
 ### Dependencies
 
-The `depends_on` field lists job IDs. A dependency counts as met if it succeeded this session, or if its last run succeeded within the past 24 hours and it hasn't been changed since. When you run a job with unmet dependencies, the GUI lists them and asks whether to proceed. You can always say yes: dependencies are advisory, never blocking.
+The `depends_on` field lists job IDs. A dependency counts as met if its last run succeeded within the past 24 hours and it hasn't been changed since. For a queued job, the 24 hours are counted back from when it was queued. When you run a job with unmet dependencies, the GUI lists them and asks whether to proceed. You can always say yes: dependencies are advisory, never blocking.
 
 ### Queue
 
