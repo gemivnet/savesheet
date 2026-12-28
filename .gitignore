@@ -7,6 +7,7 @@ backup_fingerprints.yaml
 backup_*.yaml.tmp
 .env
 glacier-backup-*.log
+glacier-unfinished.txt
 logs/
 __pycache__/
 *.pyc

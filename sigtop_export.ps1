@@ -128,8 +128,10 @@ function Report-Sigtop {
         foreach ($s in ($Result.Skips | Select-Object -First 3)) { Log "    sigtop> $s" }
         if ($Result.Skips.Count -gt 3) { Log ("    ... and {0} more" -f ($Result.Skips.Count - 3)) }
     }
-    # Trust what sigtop reported over the exit code: skip notices alone set it to 1.
-    if ($Result.Other.Count -eq 0) { return $true }
+    # Trust what sigtop reported over the exit code: skip notices alone set it to 1. Any other
+    # code, or a 1 with nothing said, is sigtop dying without a word, not a clean run.
+    if ($Result.Other.Count -eq 0 -and ($Result.Code -eq 0 -or
+            ($Result.Code -eq 1 -and $Result.Skips.Count -gt 0))) { return $true }
     Log ("{0} failed (exit {1})." -f $What, $Result.Code) "ERROR"
     return $false
 }
