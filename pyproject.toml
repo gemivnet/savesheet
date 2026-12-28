@@ -7,3 +7,8 @@ dependencies = ["pyyaml>=6.0", "BetterADBSync>=1.4.0", "pymobiledevice3>=11.52"]
 
 [project.scripts]
 backup-manager = "backup_manager.__main__:main"
+
+[tool.uv]
+# pymobiledevice3 pulls Pillow in for one thing, streaming an iPhone's Safari screen, which savesheet never uses.
+# Left out because Pillow has an open advisory with no fixed release (GHSA-rr9w-vmjp-9cg9). The marker is never true.
+override-dependencies = ["pillow ; python_version < '3'"]
