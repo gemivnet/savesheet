@@ -7,7 +7,9 @@
   * Self-contained: uses the rclone bundled in this repo + the pre-configured
     "glacier" remote (S3 / DEEP_ARCHIVE storage class).
   * Resumable: archives already present in the bucket are skipped, so a run that
-    fails partway can simply be re-run to continue where it left off.
+    fails partway can simply be re-run to continue where it left off, on a later
+    day too: the bucket of an unfinished run is kept in glacier-unfinished.txt
+    next to this script, for 60 days after its last attempt. To start a new archive instead, pass -Bucket.
   * Verbose: every step is timestamped to the console AND to a log file
     (glacier-backup-YYYY-MM-DD.log next to this script) for debugging.
   * Size-driven split: top-level folders larger than $MaxTarSizeGB are broken out
@@ -21,7 +23,7 @@ param(
     [int]$MaxTarSizeGB        = 150,        # top-level folders bigger than this are split one level (size only)
     [string[]]$ExpandOneLevel = @(),        # (optional) force-split these folders regardless of size
     [string[]]$Exclude        = @(),        # top-level folder names to skip entirely
-    [string]$Bucket           = "",         # bucket override; empty = backup-<today>. Pass a previous run's bucket to resume it.
+    [string]$Bucket           = "",         # bucket override; empty = the unfinished run's bucket, else backup-<today>
     [switch]$WhatIf                          # DRY RUN - plan only, no tars/uploads/side effects
 )
 
@@ -44,7 +46,17 @@ try {
     }
     $rclone = $localRclone
 } catch { }
-$bucket  = if ($Bucket) { $Bucket } else { "backup-" + (Get-Date -Format "yyyy-MM-dd") }
+# A ~1 TB run seldom ends the day it started. Naming the bucket after today made "re-run this
+# job" on a later day upload everything again into a second bucket, billed for 180 days.
+$unfinished = Join-Path $here "glacier-unfinished.txt"
+$resuming = ""
+# Only a recent one: next year's archive must never land in last year's bucket.
+if (-not $Bucket -and (Test-Path -LiteralPath $unfinished) -and
+        (Get-Item -LiteralPath $unfinished).LastWriteTime -gt (Get-Date).AddDays(-60)) {
+    $resuming = ([string](Get-Content -LiteralPath $unfinished -TotalCount 1)).Trim()
+    if ($resuming -notlike "backup-*") { $resuming = "" }
+}
+$bucket  = if ($Bucket) { $Bucket } elseif ($resuming) { $resuming } else { "backup-" + (Get-Date -Format "yyyy-MM-dd") }
 $remote  = "glacier:$bucket"
 $logFile = Join-Path $here ("glacier-backup-{0}.log" -f (Get-Date -Format "yyyy-MM-dd"))
 # rclone flags: verbose + a one-line stats update every 20s (newline-terminated so it
@@ -143,6 +155,8 @@ function Backup-Item {
 Log ("===== Glacier Deep Archive {0} -> {1} =====" -f ($(if ($WhatIf) { "DRY RUN" } else { "BACKUP" }), $remote))
 Log "Source: $SourceRoot   Staging: $Staging   Split over: $MaxTarSizeGB GB   Log: $logFile"
 
+if ($resuming) { Log "Resuming the unfinished run in $bucket (from $unfinished). For a new archive, pass -Bucket." }
+
 # ---- credentials ----
 # The glacier: remote's AWS key comes from .env beside this script, not from the PC's
 # rclone.conf (2026-11-12: the old key there was revoked when the account moved to a
@@ -176,9 +190,16 @@ if (-not $WhatIf) {
 try {
     $ErrorActionPreference = "Continue"
     $listing = & $rclone lsf --recursive $remote 2>$null
+    $listCode = $LASTEXITCODE
     $ErrorActionPreference = "Stop"
     foreach ($p in @($listing)) { if ($p) { $script:present[($p -replace '/$', '').Trim()] = $true } }
 } catch { $ErrorActionPreference = "Stop" }
+if (-not $WhatIf -and $listCode -ne 0) {
+    # An empty list would mean uploading everything again over what is already there.
+    Log "cannot list $remote (rclone exit $listCode); nothing uploaded. Run the job again." "ERROR"
+    exit 1
+}
+if (-not $WhatIf) { Set-Content -LiteralPath $unfinished -Value $bucket -Encoding ASCII }
 if ($script:present.Count) { Log "Resume: $($script:present.Count) object(s) already in $bucket will be skipped" }
 
 # ---- build the work list (apply exclude + size-driven split) ----
@@ -231,6 +252,13 @@ if ($script:failures.Count) {
     Log ("FAILED: {0} -> {1}" -f $script:failures.Count, ($script:failures -join ', ')) "ERROR"
     Log "Re-run this job to retry the failed archives (completed ones are skipped)." "ERROR"
     exit 1
+}
+if (-not $WhatIf) {
+    Remove-Item -LiteralPath $unfinished -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $unfinished) {
+        Log "The archive is complete, but $unfinished could not be deleted. Delete it, or a run in the next 60 days resumes this finished bucket." "ERROR"
+        exit 1
+    }
 }
 Log ("All done. {0}" -f $(if ($WhatIf) { "(DRY RUN - no changes made)" } else { "Archive complete." }))
 # The glacier-writer key can't seal (that takes an admin login), so say what's left to do.

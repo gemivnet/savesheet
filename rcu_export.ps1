@@ -121,7 +121,7 @@ function Get-PdfPageCount {
     # without a real PDF library.
     param([string]$Path)
     try { $raw = [System.IO.File]::ReadAllBytes($Path) } catch { return 0 }
-    $text = [System.Text.Encoding]::Latin1.GetString($raw)
+    $text = [System.Text.Encoding]::GetEncoding(28591).GetString($raw)
     ([regex]::Matches($text, '/Type\s*/Page[^s]')).Count
 }
 
@@ -242,6 +242,15 @@ if (-not $WhatIf -and -not (Test-Path -LiteralPath $OutDir)) {
 }
 
 # --- export -----------------------------------------------------------------------
+# RCU writes into a staging folder, never over the copy we hold. Its exit code cannot be
+# trusted, so a file at the target is the only proof of an export - and for a notebook edited
+# since the last run the old copy is always there. With the tablet's web interface off, every
+# edited notebook was recorded as exported at its new date and never fetched again.
+$stageDir = Join-Path $OutDir ".rcu-staging"
+if (-not $WhatIf) {
+    Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Path $stageDir -Force | Out-Null
+}
 $consecutiveFailures = 0
 foreach ($doc in $docs) {
     $folder   = Get-DocFolder -Map $meta -DocId $doc.Id
@@ -271,14 +280,15 @@ foreach ($doc in $docs) {
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
     }
 
+    $stagePath = Join-Path $stageDir ($doc.Id + $ext)
     $ErrorActionPreference = "Continue"
-    $out = & $RcuExe --autoconnect --cli $flag $doc.Id $outPath 2>&1
+    $out = & $RcuExe --autoconnect --cli $flag $doc.Id $stagePath 2>&1
     $code = $LASTEXITCODE
     $ErrorActionPreference = "Stop"
 
     # Trust the artefact over the exit code: RCU has been known to return non-zero
     # after writing a perfectly good file.
-    $size  = if (Test-Path -LiteralPath $outPath) { (Get-Item -LiteralPath $outPath).Length } else { 0 }
+    $size  = if (Test-Path -LiteralPath $stagePath) { (Get-Item -LiteralPath $stagePath).Length } else { 0 }
     $wrote = $size -gt 0
 
     if (-not $wrote) {
@@ -311,9 +321,16 @@ foreach ($doc in $docs) {
     if ($size -lt 1024) {
         Log ("{0}: only {1} bytes - likely truncated." -f $doc.Name, $size) "WARN"
         $script:tiny += $doc.Name
+        # Not recorded, so the next run fetches it again, and never put over a fuller copy.
+        if (-not (Test-Path -LiteralPath $outPath) -or (Get-Item -LiteralPath $outPath).Length -lt 1024) {
+            Move-Item -LiteralPath $stagePath -Destination $outPath -Force -ErrorAction Continue
+        } else {
+            Log ("{0}: keeping the older, fuller copy." -f $doc.Name) "WARN"
+        }
+        continue
     } elseif ($ext -eq ".pdf") {
         $want = Get-PageCount -Dir $XochitlDir -DocId $doc.Id
-        $got  = Get-PdfPageCount -Path $outPath
+        $got  = Get-PdfPageCount -Path $stagePath
         if ($want -gt 1 -and $got -gt 0 -and $got -lt $want) {
             Log ("{0}: {1} page(s) exported but the notebook has {2}." -f $doc.Name, $got, $want) "WARN"
             $script:shortPages += ("{0} ({1}/{2})" -f $doc.Name, $got, $want)
@@ -321,6 +338,12 @@ foreach ($doc in $docs) {
     }
 
     $consecutiveFailures = 0
+    # A copy that is open in another program must not end the run: not recorded, so it is fetched again next time.
+    try { Move-Item -LiteralPath $stagePath -Destination $outPath -Force } catch {
+        Log ("FAILED: {0} was exported but could not replace the old copy: {1}" -f $doc.Name, $_) "ERROR"
+        $script:failures += $doc.Name
+        continue
+    }
     $manifest[$doc.Id] = [pscustomobject]@{
         name     = $doc.Name
         modified = $doc.Modified
@@ -331,6 +354,8 @@ foreach ($doc in $docs) {
     # Written after every document so an interrupted run keeps its progress.
     $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 }
+
+if (-not $WhatIf) { Remove-Item -LiteralPath $stageDir -Recurse -Force -ErrorAction SilentlyContinue }
 
 # --- summary -----------------------------------------------------------------------
 Log ("Done. Exported {0}, skipped {1} unchanged, {2} failed." -f $script:exported, $script:skipped, $script:failures.Count)
