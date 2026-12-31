@@ -39,6 +39,8 @@ DEFAULT_EXCLUDES = {
 
 
 class DeviceWizard(tk.Toplevel):
+    _PAD = {"padx": theme.SPACE_4, "pady": theme.SPACE_1}
+
     def __init__(self, parent: tk.Tk, app: App, on_save: Callable[[], None], edit_job: Job | None = None):
         super().__init__(parent)
         self.app = app
@@ -78,11 +80,11 @@ class DeviceWizard(tk.Toplevel):
         canvas.bind_all("<MouseWheel>", _on_mousewheel)
         self.bind("<Destroy>", lambda e: canvas.unbind_all("<MouseWheel>") if e.widget is self else None)
 
-        pad = {"padx": 10, "pady": 4}
+        pad = self._PAD
         c = self._content
 
         # --- Type ---
-        ttk.Label(c, text="Device Type:").pack(anchor=tk.W, **pad)
+        ttk.Label(c, text="Device type", style="Label.TLabel").pack(anchor=tk.W, **pad)
         self._type_var = tk.StringVar(value="adbsync")
         type_frame = ttk.Frame(c)
         type_frame.pack(fill=tk.X, **pad)
@@ -91,30 +93,32 @@ class DeviceWizard(tk.Toplevel):
                             command=self._on_type_change).pack(anchor=tk.W)
 
         # --- Test button ---
-        test_frame = ttk.Frame(c)
+        self._test_frame = test_frame = ttk.Frame(c)
         test_frame.pack(fill=tk.X, **pad)
-        ttk.Button(test_frame, text="Test Connection", command=self._on_test).pack(side=tk.LEFT)
+        ttk.Button(test_frame, text="Test connection", command=self._on_test).pack(side=tk.LEFT)
         self._test_status = ttk.Label(test_frame, text="")
-        self._test_status.pack(side=tk.LEFT, padx=8)
+        self._test_status.pack(side=tk.LEFT, padx=theme.SPACE_2)
 
         # --- Test output ---
-        self._test_output = tk.Text(c, height=4, wrap=tk.WORD, state=tk.DISABLED, **theme.OUTPUT_TEXT)
-        self._test_output.pack(fill=tk.X, **pad)
+        self._test_output = tk.Text(c, height=4, wrap=tk.WORD, state=tk.DISABLED, **theme.WELL_TEXT)  # packed by the first test
 
         # --- Name ---
-        ttk.Label(c, text="Device Name:").pack(anchor=tk.W, **pad)
+        ttk.Label(c, text="Device name", style="Label.TLabel").pack(anchor=tk.W, **pad)
         self._name_var = tk.StringVar()
         ttk.Entry(c, textvariable=self._name_var, width=50).pack(fill=tk.X, **pad)
 
         # --- MTP device name (only for mtp) ---
         self._mtp_frame = ttk.Frame(c)
-        ttk.Label(self._mtp_frame, text="MTP Device Name (from test above):").pack(anchor=tk.W)
+        ttk.Label(self._mtp_frame, text="MTP device name", style="Label.TLabel").pack(anchor=tk.W)
+        ttk.Label(self._mtp_frame, text="As the connection test lists it.", style="Hint.TLabel").pack(anchor=tk.W)
         self._mtp_device_var = tk.StringVar(value="Apple iPhone")
         ttk.Entry(self._mtp_frame, textvariable=self._mtp_device_var, width=50).pack(fill=tk.X)
         # Windows names every iPhone "Apple iPhone", so the name above cannot tell two
         # of them apart. Pairing the photo job with the device's full-backup job lets
         # the executor check the UDID before it copies anything.
-        ttk.Label(self._mtp_frame, text="Same device as (full-backup job, checked before copying):").pack(anchor=tk.W, pady=(6, 0))
+        ttk.Label(self._mtp_frame, text="Same device as", style="Label.TLabel").pack(anchor=tk.W, pady=(theme.SPACE_2, 0))
+        ttk.Label(self._mtp_frame, text="Its full-backup job, checked before copying.",
+                  style="Hint.TLabel").pack(anchor=tk.W)
         self._twin_var = tk.StringVar(value=NO_TWIN)
         self._twin_ids: dict[str, str] = {NO_TWIN: ""}
         for jid, j in self.app.config_mgr.jobs.items():
@@ -125,68 +129,71 @@ class DeviceWizard(tk.Toplevel):
 
         # --- Device class (only for ios_backup) ---
         self._ios_frame = ttk.Frame(c)
-        ttk.Label(self._ios_frame, text="Device kind (only used the first time, to bind the job to the right device):").pack(anchor=tk.W)
+        ttk.Label(self._ios_frame, text="Device kind", style="Label.TLabel").pack(anchor=tk.W)
+        ttk.Label(self._ios_frame, text="Only used the first time, to bind the job to the right device.", style="Hint.TLabel").pack(anchor=tk.W)
         self._device_class_var = tk.StringVar(value="iPhone")
         ios_row = ttk.Frame(self._ios_frame)
         ios_row.pack(fill=tk.X)
         for kind in ("iPhone", "iPad"):
-            ttk.Radiobutton(ios_row, text=kind, variable=self._device_class_var, value=kind).pack(side=tk.LEFT, padx=(0, 10))
+            ttk.Radiobutton(ios_row, text=kind, variable=self._device_class_var, value=kind).pack(side=tk.LEFT, padx=(0, theme.SPACE_3))
         ttk.Label(
-            self._ios_frame, wraplength=480, justify=tk.LEFT,
+            self._ios_frame, wraplength=480, justify=tk.LEFT, style="Hint.TLabel",
             text="The first run binds this job to the one device plugged in, turns on backup "
                  "encryption with IOS_BACKUP_PASSWORD from .env, and takes a full backup. "
                  "Later runs are incremental and refuse any other device.",
-        ).pack(anchor=tk.W, pady=(4, 0))
+        ).pack(anchor=tk.W, pady=(theme.SPACE_1, 0))
 
         # --- FFS batch file (only for ffs) ---
         self._ffs_frame = ttk.Frame(c)
-        ttk.Label(self._ffs_frame, text="FreeFileSync Batch File:").pack(anchor=tk.W)
+        ttk.Label(self._ffs_frame, text="FreeFileSync batch file", style="Label.TLabel").pack(anchor=tk.W)
         ffs_row = ttk.Frame(self._ffs_frame)
         ffs_row.pack(fill=tk.X)
         self._ffs_var = tk.StringVar()
-        ttk.Entry(ffs_row, textvariable=self._ffs_var, width=40).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Button(ffs_row, text="Browse...", command=self._browse_ffs).pack(side=tk.RIGHT, padx=(4, 0))
+        ttk.Entry(ffs_row, textvariable=self._ffs_var, width=20).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(ffs_row, text="Browse...", command=self._browse_ffs).pack(side=tk.RIGHT, padx=(theme.SPACE_2, 0))
 
         # --- Test path (for ffs - checks device is connected) ---
         self._test_path_frame = ttk.Frame(c)
-        ttk.Label(self._test_path_frame, text="Test Path (must exist before running, e.g. G:\\DCIM):").pack(anchor=tk.W)
+        ttk.Label(self._test_path_frame, text="Test path", style="Label.TLabel").pack(anchor=tk.W)
+        ttk.Label(self._test_path_frame, text="Must exist before the job runs, e.g. G:\\DCIM.", style="Hint.TLabel").pack(anchor=tk.W)
         tp_row = ttk.Frame(self._test_path_frame)
         tp_row.pack(fill=tk.X)
         self._test_path_var = tk.StringVar()
-        ttk.Entry(tp_row, textvariable=self._test_path_var, width=40).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Button(tp_row, text="Browse...", command=self._browse_test_path).pack(side=tk.RIGHT, padx=(4, 0))
+        ttk.Entry(tp_row, textvariable=self._test_path_var, width=20).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(tp_row, text="Browse...", command=self._browse_test_path).pack(side=tk.RIGHT, padx=(theme.SPACE_2, 0))
 
         # --- Source ---
         self._source_frame = ttk.Frame(c)
-        ttk.Label(self._source_frame, text="Source Path:").pack(anchor=tk.W)
+        ttk.Label(self._source_frame, text="Source path", style="Label.TLabel").pack(anchor=tk.W)
         self._source_var = tk.StringVar(value=DEFAULT_SOURCES["adbsync"])
         ttk.Entry(self._source_frame, textvariable=self._source_var, width=50).pack(fill=tk.X)
 
         # --- Destination ---
-        ttk.Label(c, text="Backup Destination:").pack(anchor=tk.W, **pad)
+        ttk.Label(c, text="Backup destination", style="Label.TLabel").pack(anchor=tk.W, **pad)
         dest_frame = ttk.Frame(c)
         dest_frame.pack(fill=tk.X, **pad)
         self._dest_var = tk.StringVar()
-        ttk.Entry(dest_frame, textvariable=self._dest_var, width=40).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Button(dest_frame, text="Browse...", command=self._browse_dest).pack(side=tk.RIGHT, padx=(4, 0))
+        ttk.Entry(dest_frame, textvariable=self._dest_var, width=20).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(dest_frame, text="Browse...", command=self._browse_dest).pack(side=tk.RIGHT, padx=(theme.SPACE_2, 0))
 
         # --- Excludes ---
         self._exclude_frame = ttk.Frame(c)
-        ttk.Label(self._exclude_frame, text="Exclude Patterns (one per line):").pack(anchor=tk.W)
+        ttk.Label(self._exclude_frame, text="Exclude patterns", style="Label.TLabel").pack(anchor=tk.W)
+        ttk.Label(self._exclude_frame, text="One per line.", style="Hint.TLabel").pack(anchor=tk.W)
         self._exclude_text = tk.Text(self._exclude_frame, height=3, width=50)
         self._exclude_text.pack(fill=tk.X)
 
         # --- Dependencies ---
-        self._deps_frame = ttk.LabelFrame(c, text="Depends On")
+        self._deps_frame = ttk.Frame(c)
         self._dep_vars: dict[str, tk.BooleanVar] = {}
 
         # --- Buttons ---
         btn_frame = ttk.Frame(c)
-        btn_frame.pack(fill=tk.X, padx=10, pady=10, side=tk.BOTTOM)
+        btn_frame.pack(fill=tk.X, padx=theme.SPACE_4, pady=theme.SPACE_4, side=tk.BOTTOM)
         ttk.Button(btn_frame, text="Cancel", command=self.destroy).pack(side=tk.RIGHT)
-        ttk.Button(btn_frame, text="Save", command=self._on_save, style="Primary.TButton").pack(side=tk.RIGHT, padx=(0, 8))
+        ttk.Button(btn_frame, text="Save", command=self._on_save, style="Primary.TButton").pack(side=tk.RIGHT, padx=(0, theme.SPACE_2))
         self._run_btn = ttk.Button(btn_frame, text="Save & Run", command=self._on_save_and_run)
-        self._run_btn.pack(side=tk.RIGHT, padx=(0, 8))
+        self._run_btn.pack(side=tk.RIGHT, padx=(0, theme.SPACE_2))
         if not self.edit_job:
             self._run_btn.configure(state=tk.DISABLED)  # Can't run a job that doesn't exist yet
 
@@ -204,18 +211,18 @@ class DeviceWizard(tk.Toplevel):
         self._deps_frame.pack_forget()
 
         if dtype == "mtp":
-            self._mtp_frame.pack(fill=tk.X, padx=10, pady=4)
-            self._source_frame.pack(fill=tk.X, padx=10, pady=4)
-            self._exclude_frame.pack(fill=tk.X, padx=10, pady=4)
+            self._mtp_frame.pack(fill=tk.X, **self._PAD)
+            self._source_frame.pack(fill=tk.X, **self._PAD)
+            self._exclude_frame.pack(fill=tk.X, **self._PAD)
             self._source_var.set(DEFAULT_SOURCES["mtp"])
         elif dtype == "ios_backup":
-            self._ios_frame.pack(fill=tk.X, padx=10, pady=4)
+            self._ios_frame.pack(fill=tk.X, **self._PAD)
         elif dtype == "ffs":
-            self._ffs_frame.pack(fill=tk.X, padx=10, pady=4)
-            self._test_path_frame.pack(fill=tk.X, padx=10, pady=4)
+            self._ffs_frame.pack(fill=tk.X, **self._PAD)
+            self._test_path_frame.pack(fill=tk.X, **self._PAD)
         elif dtype == "adbsync":
-            self._source_frame.pack(fill=tk.X, padx=10, pady=4)
-            self._exclude_frame.pack(fill=tk.X, padx=10, pady=4)
+            self._source_frame.pack(fill=tk.X, **self._PAD)
+            self._exclude_frame.pack(fill=tk.X, **self._PAD)
             self._source_var.set(DEFAULT_SOURCES["adbsync"])
             if not self.edit_job:
                 self._exclude_text.delete("1.0", tk.END)
@@ -223,12 +230,13 @@ class DeviceWizard(tk.Toplevel):
 
         # Dependencies (always shown)
         self._build_deps()
-        self._deps_frame.pack(fill=tk.X, padx=10, pady=4)
+        self._deps_frame.pack(fill=tk.X, **self._PAD)
 
     def _build_deps(self) -> None:
         for w in self._deps_frame.winfo_children():
             w.destroy()
         self._dep_vars.clear()
+        ttk.Label(self._deps_frame, text="Depends on", style="Label.TLabel").pack(anchor=tk.W)
         current_deps = self.edit_job.depends_on if self.edit_job else []
         current_id = self.edit_job.id if self.edit_job else None
         for jid, j in self.app.config_mgr.jobs.items():
@@ -236,13 +244,14 @@ class DeviceWizard(tk.Toplevel):
                 continue
             var = tk.BooleanVar(value=jid in current_deps)
             self._dep_vars[jid] = var
-            ttk.Checkbutton(self._deps_frame, text=j.name, variable=var).pack(anchor=tk.W, padx=4)
+            ttk.Checkbutton(self._deps_frame, text=j.name, variable=var).pack(anchor=tk.W)
         if not self._dep_vars:
-            ttk.Label(self._deps_frame, text="(no other jobs)").pack(anchor=tk.W, padx=4)
+            ttk.Label(self._deps_frame, text="(no other jobs)").pack(anchor=tk.W)
 
     def _on_test(self) -> None:
         dtype = self._type_var.get()
-        self._test_status.configure(text="Testing...")
+        self._test_status.configure(text="Testing...", style="Tag.TLabel")
+        self._test_output.pack(after=self._test_frame, fill=tk.X, padx=theme.SPACE_4, pady=theme.SPACE_1)
         self._test_output.configure(state=tk.NORMAL)
         self._test_output.delete("1.0", tk.END)
         self._test_output.configure(state=tk.DISABLED)

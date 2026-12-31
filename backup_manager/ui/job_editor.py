@@ -7,6 +7,7 @@ from tkinter import ttk, filedialog, messagebox
 from typing import TYPE_CHECKING, Any, Callable
 
 from ..config import Job
+from . import theme
 
 if TYPE_CHECKING:
     from ..app import App
@@ -56,69 +57,72 @@ class JobEditor(tk.Toplevel):
         canvas.bind_all("<MouseWheel>", _on_mousewheel)
         self.bind("<Destroy>", lambda e: canvas.unbind_all("<MouseWheel>") if e.widget is self else None)
 
-        pad = {"padx": 10, "pady": 4}
+        pad = {"padx": theme.SPACE_4, "pady": theme.SPACE_1}
         job = self.job
 
         # Name
-        ttk.Label(scroll_frame, text="Name:").pack(anchor=tk.W, **pad)
+        ttk.Label(scroll_frame, text="Name", style="Label.TLabel").pack(anchor=tk.W, **pad)
         self._name_var = tk.StringVar(value=job.name)
         ttk.Entry(scroll_frame, textvariable=self._name_var, width=50).pack(fill=tk.X, **pad)
 
         # Type (read-only display)
-        ttk.Label(scroll_frame, text=f"Type: {job.type}").pack(anchor=tk.W, **pad)
+        ttk.Label(scroll_frame, text=f"Type: {job.type}", style="Hint.TLabel").pack(anchor=tk.W, **pad)
 
         # Group
-        ttk.Label(scroll_frame, text="Group:").pack(anchor=tk.W, **pad)
+        ttk.Label(scroll_frame, text="Group", style="Label.TLabel").pack(anchor=tk.W, **pad)
         self._group_var = tk.StringVar(value=job.group)
         group_frame = ttk.Frame(scroll_frame)
         group_frame.pack(fill=tk.X, **pad)
         ttk.Radiobutton(group_frame, text="Device", variable=self._group_var, value="device").pack(side=tk.LEFT)
-        ttk.Radiobutton(group_frame, text="Sync", variable=self._group_var, value="sync").pack(side=tk.LEFT, padx=10)
+        ttk.Radiobutton(group_frame, text="Sync", variable=self._group_var, value="sync").pack(side=tk.LEFT, padx=theme.SPACE_3)
 
         # Test path
-        ttk.Label(scroll_frame, text="Test Path (must exist before running):").pack(anchor=tk.W, **pad)
+        ttk.Label(scroll_frame, text="Test path", style="Label.TLabel").pack(anchor=tk.W, **pad)
+        ttk.Label(scroll_frame, text="Must exist before the job runs.", style="Hint.TLabel").pack(anchor=tk.W, padx=pad["padx"])
         tp_frame = ttk.Frame(scroll_frame)
         tp_frame.pack(fill=tk.X, **pad)
         self._test_path_var = tk.StringVar(value=job.test_path)
-        ttk.Entry(tp_frame, textvariable=self._test_path_var, width=40).pack(side=tk.LEFT, fill=tk.X, expand=True)
-        ttk.Button(tp_frame, text="Browse...", command=self._browse_test_path).pack(side=tk.RIGHT, padx=(4, 0))
+        ttk.Entry(tp_frame, textvariable=self._test_path_var, width=20).pack(side=tk.LEFT, fill=tk.X, expand=True)
+        ttk.Button(tp_frame, text="Browse...", command=self._browse_test_path).pack(side=tk.RIGHT, padx=(theme.SPACE_2, 0))
 
         if job.type == "rclone":
             # Rclone command
-            ttk.Label(scroll_frame, text="Rclone Command:").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="Rclone command", style="Label.TLabel").pack(anchor=tk.W, **pad)
             self._rclone_cmd_var = tk.StringVar(value=job.rclone_command)
             cmd_frame = ttk.Frame(scroll_frame)
             cmd_frame.pack(fill=tk.X, **pad)
             for cmd in ("copy", "sync", "move"):
-                ttk.Radiobutton(cmd_frame, text=cmd, variable=self._rclone_cmd_var, value=cmd).pack(side=tk.LEFT, padx=(0, 10))
+                ttk.Radiobutton(cmd_frame, text=cmd, variable=self._rclone_cmd_var, value=cmd).pack(side=tk.LEFT, padx=(0, theme.SPACE_3))
 
             # Source
-            ttk.Label(scroll_frame, text="Source:").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="Source", style="Label.TLabel").pack(anchor=tk.W, **pad)
             self._source_var = tk.StringVar(value=job.source)
             ttk.Entry(scroll_frame, textvariable=self._source_var, width=50).pack(fill=tk.X, **pad)
 
             # Destination
-            ttk.Label(scroll_frame, text="Destination:").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="Destination", style="Label.TLabel").pack(anchor=tk.W, **pad)
             self._dest_var = tk.StringVar(value=job.destination)
             dest_frame = ttk.Frame(scroll_frame)
             dest_frame.pack(fill=tk.X, **pad)
-            ttk.Entry(dest_frame, textvariable=self._dest_var, width=40).pack(side=tk.LEFT, fill=tk.X, expand=True)
-            ttk.Button(dest_frame, text="Browse...", command=self._browse_dest).pack(side=tk.RIGHT, padx=(4, 0))
+            ttk.Entry(dest_frame, textvariable=self._dest_var, width=20).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            ttk.Button(dest_frame, text="Browse...", command=self._browse_dest).pack(side=tk.RIGHT, padx=(theme.SPACE_2, 0))
 
             # Excludes
-            ttk.Label(scroll_frame, text="Exclude Patterns (one per line):").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="Exclude patterns", style="Label.TLabel").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="One per line.", style="Hint.TLabel").pack(anchor=tk.W, padx=pad["padx"])
             self._exclude_text = tk.Text(scroll_frame, height=3, width=50)
             self._exclude_text.pack(fill=tk.X, **pad)
             if job.exclude:
                 self._exclude_text.insert("1.0", "\n".join(job.exclude))
 
             # Rclone config create
-            ttk.Label(scroll_frame, text="Rclone Config Create (optional):").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="Rclone config create (optional)", style="Label.TLabel").pack(anchor=tk.W, **pad)
             self._rclone_config_var = tk.StringVar(value=job.rclone_config_create)
             ttk.Entry(scroll_frame, textvariable=self._rclone_config_var, width=50).pack(fill=tk.X, **pad)
 
             # Flags
-            ttk.Label(scroll_frame, text="Flags (key=value, one per line):").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="Flags", style="Label.TLabel").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="key=value, one per line.", style="Hint.TLabel").pack(anchor=tk.W, padx=pad["padx"])
             self._flags_text = tk.Text(scroll_frame, height=4, width=50)
             self._flags_text.pack(fill=tk.X, **pad)
             if job.flags:
@@ -131,19 +135,20 @@ class JobEditor(tk.Toplevel):
                 self._flags_text.insert("1.0", "\n".join(lines))
 
         elif job.type == "script":
-            ttk.Label(scroll_frame, text="Script Path:").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="Script path", style="Label.TLabel").pack(anchor=tk.W, **pad)
             self._script_var = tk.StringVar(value=job.script_path)
             script_frame = ttk.Frame(scroll_frame)
             script_frame.pack(fill=tk.X, **pad)
-            ttk.Entry(script_frame, textvariable=self._script_var, width=40).pack(side=tk.LEFT, fill=tk.X, expand=True)
-            ttk.Button(script_frame, text="Browse...", command=self._browse_script).pack(side=tk.RIGHT, padx=(4, 0))
+            ttk.Entry(script_frame, textvariable=self._script_var, width=20).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            ttk.Button(script_frame, text="Browse...", command=self._browse_script).pack(side=tk.RIGHT, padx=(theme.SPACE_2, 0))
 
-            ttk.Label(scroll_frame, text="Script Arguments (optional):").pack(anchor=tk.W, **pad)
+            ttk.Label(scroll_frame, text="Script arguments (optional)", style="Label.TLabel").pack(anchor=tk.W, **pad)
             self._script_args_var = tk.StringVar(value=job.script_args)
             ttk.Entry(scroll_frame, textvariable=self._script_args_var, width=50).pack(fill=tk.X, **pad)
 
         # Dependencies
-        deps_lf = ttk.LabelFrame(scroll_frame, text="Depends On")
+        ttk.Label(scroll_frame, text="Depends on", style="Label.TLabel").pack(anchor=tk.W, **pad)
+        deps_lf = ttk.Frame(scroll_frame)
         deps_lf.pack(fill=tk.X, **pad)
         self._dep_vars: dict[str, tk.BooleanVar] = {}
         for jid, j in self.app.config_mgr.jobs.items():
@@ -151,16 +156,16 @@ class JobEditor(tk.Toplevel):
                 continue
             var = tk.BooleanVar(value=jid in job.depends_on)
             self._dep_vars[jid] = var
-            ttk.Checkbutton(deps_lf, text=j.name, variable=var).pack(anchor=tk.W, padx=4)
+            ttk.Checkbutton(deps_lf, text=j.name, variable=var).pack(anchor=tk.W)
         if not self._dep_vars:
-            ttk.Label(deps_lf, text="(no other jobs)").pack(anchor=tk.W, padx=4)
+            ttk.Label(deps_lf, text="(no other jobs)").pack(anchor=tk.W)
 
         # Buttons
         btn_frame = ttk.Frame(scroll_frame)
-        btn_frame.pack(fill=tk.X, padx=10, pady=10)
+        btn_frame.pack(fill=tk.X, padx=theme.SPACE_4, pady=theme.SPACE_4)
         ttk.Button(btn_frame, text="Cancel", command=self.destroy).pack(side=tk.RIGHT)
-        ttk.Button(btn_frame, text="Save", command=self._on_save, style="Primary.TButton").pack(side=tk.RIGHT, padx=(0, 8))
-        ttk.Button(btn_frame, text="Save & Run", command=self._on_save_and_run).pack(side=tk.RIGHT, padx=(0, 8))
+        ttk.Button(btn_frame, text="Save", command=self._on_save, style="Primary.TButton").pack(side=tk.RIGHT, padx=(0, theme.SPACE_2))
+        ttk.Button(btn_frame, text="Save & Run", command=self._on_save_and_run).pack(side=tk.RIGHT, padx=(0, theme.SPACE_2))
 
     def _browse_dest(self) -> None:
         path = filedialog.askdirectory(title="Select Destination")

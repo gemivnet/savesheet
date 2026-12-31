@@ -25,31 +25,34 @@ class DebugDialog(tk.Toplevel):
         self._build_ui()
 
     def _build_ui(self) -> None:
-        btn_frame = ttk.Frame(self)
-        btn_frame.pack(fill=tk.X, padx=10, pady=10)
+        self.configure(background=theme.GROUND)
+        btn_frame = ttk.Frame(self, style="Ground.TFrame")
+        btn_frame.pack(fill=tk.X, padx=theme.SPACE_4, pady=theme.SPACE_4)
 
         buttons = [
             ("Test ADB", self._test_adb),
-            ("List MTP Devices", self._test_mtp),
-            ("List iOS Devices", self._test_ios),
-            ("Rclone Remotes", self._test_rclone),
+            ("List MTP devices", self._test_mtp),
+            ("List iOS devices", self._test_ios),
+            ("Rclone remotes", self._test_rclone),
             ("Ping NAS", self._test_nas),
-            ("Open Rclone Config", self._open_rclone_config),
+            ("Open rclone config", self._open_rclone_config),
         ]
 
         for text, cmd in buttons:
-            ttk.Button(btn_frame, text=text, command=cmd).pack(side=tk.LEFT, padx=(0, 6))
+            ttk.Button(btn_frame, text=text, command=cmd).pack(side=tk.LEFT, padx=(0, theme.SPACE_2))
 
         # Wide enough for the whole row of buttons, whatever the font and screen scaling.
         self.update_idletasks()
-        self.geometry(f"{max(700, btn_frame.winfo_reqwidth() + 20)}x450")
+        self.geometry(f"{max(700, btn_frame.winfo_reqwidth() + 2 * theme.SPACE_4)}x450")
 
-        ttk.Label(self, text="Output:").pack(anchor=tk.W, padx=10)
-        self._output = tk.Text(self, wrap=tk.WORD, state=tk.DISABLED, **theme.OUTPUT_TEXT)
-        scrollbar = ttk.Scrollbar(self, orient=tk.VERTICAL, command=self._output.yview)
+        card = ttk.Frame(self, padding=theme.SPACE_2)
+        card.pack(fill=tk.BOTH, expand=True, padx=theme.SPACE_4, pady=(0, theme.SPACE_4))
+        self._output = tk.Text(card, wrap=tk.WORD, state=tk.DISABLED, **theme.OUTPUT_TEXT)
+        scrollbar = ttk.Scrollbar(card, orient=tk.VERTICAL, command=self._output.yview)
         self._output.configure(yscrollcommand=scrollbar.set)
-        self._output.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(10, 0), pady=(4, 10))
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, padx=(0, 10), pady=(4, 10))
+        self._output.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self._show("Pick a check above. What it prints shows here.")
 
     def _show(self, text: str) -> None:
         self._output.configure(state=tk.NORMAL)

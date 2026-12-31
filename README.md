@@ -60,8 +60,8 @@ Or double-click `run.pyw` (no console window).
 
 ### Quick start
 
-1. Open **Debug Tools** to verify your tools are working (Test ADB, List MTP Devices, etc.)
-2. Click **+ Add Device** to add your phones, tablets, or cameras through the wizard
+1. Open **Debug tools** to verify your tools are working (Test ADB, List MTP devices, etc.)
+2. Click **Add device** to add your phones, tablets, or cameras through the wizard
 3. Edit sync jobs (rclone) by double-clicking them
 4. Right-click a job and select **Run**, or select it and press Enter
 
@@ -279,7 +279,7 @@ The `depends_on` field lists job IDs. A dependency counts as met if its last run
 
 ### Queue
 
-Right-click a job → **Add to Queue** to run it after whatever is running. **Run** on a job while another is running does the same. Queued jobs run one at a time, in order, and show **Queued #n** in the Status column. The toolbar shows the count and has **Clear Queue**, and right-click → **Remove from Queue** takes one job out.
+Right-click a job → **Add to queue** to run it after whatever is running. **Run** on a job while another is running does the same. Queued jobs run one at a time, in order, and show **Queued #n** in the Status column. The toolbar shows the count and has **Clear queue**, and right-click → **Remove from queue** takes one job out.
 
 The dependency check happens when a job is queued. Jobs running or queued ahead of it count as met, because they will run first. If one of them then fails, the job that depended on it is **skipped** when its turn comes, with no prompt (the queue is meant to run unattended), and the rest of the queue carries on. A dependency problem you said yes to when queuing still runs. **Stop** asks whether to clear the queue as well; if you say no, the next job starts. The queue isn't saved, so it's empty when the app restarts.
 
@@ -287,7 +287,7 @@ Closing the window while a job runs asks first. **Yes** stops the job (as **Stop
 
 ### Logs
 
-Every run writes a full transcript to `logs/<timestamp>_<job_id>.log` next to the config — the command line, all stdout/stderr, and the exit code. The GUI panel shows the same stream but is cleared on **Clear** and lost on exit, so the file is what you go to after a failure you didn't watch. **Open Logs** in the toolbar opens the directory.
+Every run writes a full transcript to `logs/<timestamp>_<job_id>.log` next to the config — the command line, all stdout/stderr, and the exit code. The GUI panel shows the same stream but is cleared on **Clear** and lost on exit, so the file is what you go to after a failure you didn't watch. **Open logs** in the toolbar opens the directory.
 
 If this checkout sits inside a tree one of your own rclone jobs backs up, exclude `logs/` from that job. rclone fails a file whose size changes mid-copy, so a job would reliably error on the log it is writing at that moment.
 

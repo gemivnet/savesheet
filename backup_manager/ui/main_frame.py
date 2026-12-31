@@ -25,7 +25,7 @@ MAX_LOG_LINES = 5000
 
 class MainFrame(ttk.Frame):
     def __init__(self, parent: tk.Tk, app: App):
-        super().__init__(parent, style="Page.TFrame")
+        super().__init__(parent, style="Ground.TFrame")
         self.app = app
         self.pack(fill=tk.BOTH, expand=True)
 
@@ -63,31 +63,40 @@ class MainFrame(ttk.Frame):
 
     # --- Toolbar ---
     def _build_toolbar(self) -> None:
-        toolbar = ttk.Frame(self, style="Page.TFrame")
-        toolbar.pack(fill=tk.X, padx=theme.SPACE_2, pady=(theme.SPACE_2, theme.SPACE_1))
+        toolbar = ttk.Frame(self, style="Ground.TFrame")
+        toolbar.pack(fill=tk.X, padx=theme.SPACE_4, pady=(theme.SPACE_4, 0))
 
-        ttk.Button(toolbar, text="+ Add Device", command=self._on_add_device).pack(side=tk.LEFT, padx=(0, 4))
-        ttk.Button(toolbar, text="Debug Tools", command=self._on_debug_tools).pack(side=tk.LEFT, padx=(0, 4))
-        ttk.Button(toolbar, text="Open Logs", command=self._on_open_logs).pack(side=tk.LEFT, padx=(0, 4))
+        for text, command in (("Add device", self._on_add_device), ("Debug tools", self._on_debug_tools),
+                              ("Open logs", self._on_open_logs)):
+            ttk.Button(toolbar, text=text, command=command).pack(side=tk.LEFT, padx=(0, theme.SPACE_2))
 
         self._stop_btn = ttk.Button(toolbar, text="Stop", command=self._on_stop, state=tk.DISABLED)
         self._stop_btn.pack(side=tk.RIGHT)
-        self._clear_queue_btn = ttk.Button(toolbar, text="Clear Queue", command=self._on_clear_queue,
+        self._clear_queue_btn = ttk.Button(toolbar, text="Clear queue", command=self._on_clear_queue,
                                            state=tk.DISABLED)
-        self._clear_queue_btn.pack(side=tk.RIGHT, padx=(0, 4))
-        self._queue_label = ttk.Label(toolbar, text="", style="Page.TLabel")
-        self._queue_label.pack(side=tk.RIGHT, padx=(0, 8))
+        self._clear_queue_btn.pack(side=tk.RIGHT, padx=(0, theme.SPACE_2))
+        self._queue_label = ttk.Label(toolbar, text="", style="Ground.TLabel")
+        self._queue_label.pack(side=tk.RIGHT, padx=(0, theme.SPACE_3))
+
+    def width_needed(self) -> int:
+        """How wide the window must be for the whole toolbar, the queue count included."""
+        self._queue_label.configure(text="Queue: 99", style="Warn.Tag.TLabel")
+        self.update_idletasks()
+        width = self.winfo_reqwidth()
+        self._queue_label.configure(text="", style="Ground.TLabel")
+        return width
 
     # --- Job List ---
     def _build_job_list(self) -> None:
-        list_frame = ttk.Frame(self, style="Page.TFrame")
-        list_frame.pack(fill=tk.BOTH, expand=True, padx=8, pady=4)
+        list_frame = ttk.Frame(self, padding=theme.SPACE_2)
+        list_frame.pack(fill=tk.BOTH, expand=True, padx=theme.SPACE_4, pady=(theme.SPACE_4, 0))
 
         columns = ("status", "last_backup")
-        self.tree = ttk.Treeview(list_frame, columns=columns, show="tree headings", selectmode="browse")
+        self.tree = ttk.Treeview(list_frame, columns=columns, show="tree headings", selectmode="browse",
+                                 height=6)  # rows asked for; it grows with the window
         self.tree.heading("#0", text="Job", anchor=tk.W)
         self.tree.heading("status", text="Status")
-        self.tree.heading("last_backup", text="Last Backup")
+        self.tree.heading("last_backup", text="Last backup")
 
         self.tree.column("#0", width=300, minwidth=200)
         self.tree.column("status", width=100, minwidth=80, anchor=tk.CENTER)
@@ -102,17 +111,19 @@ class MainFrame(ttk.Frame):
         # Tag styles
         self.tree.tag_configure("group", font=theme.STRONG)
         self.tree.tag_configure("idle", foreground=theme.MUTED)
-        self.tree.tag_configure("running", foreground=theme.INFO_INK)
         self.tree.tag_configure("success", foreground=theme.GOOD_INK)
-        self.tree.tag_configure("failed", foreground=theme.BAD_INK)
-        self.tree.tag_configure("changed", foreground=theme.WARN_INK)
-        self.tree.tag_configure("queued", foreground=theme.WARN_INK)
+        self.tree.tag_configure("running", foreground=theme.INFO_INK)
+        # What needs a look or waits is filled as well. Not "running": its blue would read as selected.
+        for tag, ink, soft in (("failed", theme.BAD_INK, theme.BAD_SOFT),
+                               ("changed", theme.WARN_INK, theme.WARN_SOFT),
+                               ("queued", theme.WARN_INK, theme.WARN_SOFT)):
+            self.tree.tag_configure(tag, foreground=ink, background=soft)
 
         # Context menu
         self._context_menu = tk.Menu(self.tree, tearoff=0)
         self._context_menu.add_command(label="Run", command=self._on_run_selected)
-        self._context_menu.add_command(label="Add to Queue", command=self._on_queue_selected)
-        self._context_menu.add_command(label="Remove from Queue", command=self._on_unqueue_selected)
+        self._context_menu.add_command(label="Add to queue", command=self._on_queue_selected)
+        self._context_menu.add_command(label="Remove from queue", command=self._on_unqueue_selected)
         self._context_menu.add_separator()
         self._context_menu.add_command(label="Edit", command=self._on_edit_selected)
         self._context_menu.add_separator()
@@ -157,7 +168,8 @@ class MainFrame(ttk.Frame):
         if item:
             self.tree.item(item, values=("Running...", self.tree.item(item, "values")[1]), tags=("running",))
         n = len(self._queue)
-        self._queue_label.configure(text=f"Queue: {n}" if n else "")
+        self._queue_label.configure(text=f"Queue: {n}" if n else "",
+                                    style="Warn.Tag.TLabel" if n else "Ground.TLabel")
         self._clear_queue_btn.configure(state=tk.NORMAL if n else tk.DISABLED)
 
     def _build_job_rows(self) -> None:
@@ -232,22 +244,20 @@ class MainFrame(ttk.Frame):
 
     # --- Log Panel ---
     def _build_log_panel(self) -> None:
-        log_frame = ttk.LabelFrame(self, text="Log Output", style="Page.TLabelframe")
-        log_frame.pack(fill=tk.BOTH, expand=True, padx=8, pady=(4, 8))
+        card = ttk.Frame(self, padding=theme.SPACE_2)
+        card.pack(fill=tk.BOTH, expand=True, padx=theme.SPACE_4, pady=theme.SPACE_4)
 
-        body = ttk.Frame(log_frame, padding=(0, theme.SPACE_1, 0, 0))
-        body.pack(fill=tk.BOTH, expand=True)
+        head = ttk.Frame(card)
+        head.pack(fill=tk.X, pady=(0, theme.SPACE_1))
+        ttk.Label(head, text="Log", style="Title.TLabel").pack(side=tk.LEFT, padx=theme.SPACE_2)
+        ttk.Button(head, text="Clear", command=self._clear_log, style="Small.TButton").pack(side=tk.RIGHT)
 
-        btn_frame = ttk.Frame(body)
-        btn_frame.pack(fill=tk.X)
-        ttk.Button(btn_frame, text="Clear", command=self._clear_log, style="Small.TButton").pack(side=tk.RIGHT, padx=4, pady=2)
-
-        self.log_text = tk.Text(body, height=12, wrap=tk.WORD, state=tk.DISABLED,
+        self.log_text = tk.Text(card, height=6, wrap=tk.WORD, state=tk.DISABLED,
                                 **theme.OUTPUT_TEXT)
-        log_scroll = ttk.Scrollbar(body, orient=tk.VERTICAL, command=self.log_text.yview)
+        log_scroll = ttk.Scrollbar(card, orient=tk.VERTICAL, command=self.log_text.yview)
         self.log_text.configure(yscrollcommand=log_scroll.set)
-        self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(4, 0), pady=(0, 4))
-        log_scroll.pack(side=tk.RIGHT, fill=tk.Y, pady=(0, 4))
+        self.log_text.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        log_scroll.pack(side=tk.RIGHT, fill=tk.Y)
 
         self.append_log("Ready.\n")
 
@@ -551,7 +561,7 @@ class MainFrame(ttk.Frame):
                 self._context_menu.entryconfigure(
                     "Run", state=tk.DISABLED if busy or queued else tk.NORMAL)
                 self._context_menu.entryconfigure(
-                    "Add to Queue", state=tk.DISABLED if busy or queued else tk.NORMAL)
+                    "Add to queue", state=tk.DISABLED if busy or queued else tk.NORMAL)
                 self._context_menu.entryconfigure(
-                    "Remove from Queue", state=tk.NORMAL if queued else tk.DISABLED)
+                    "Remove from queue", state=tk.NORMAL if queued else tk.DISABLED)
                 self._context_menu.post(event.x_root, event.y_root)

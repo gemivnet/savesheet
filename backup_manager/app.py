@@ -27,8 +27,6 @@ class App:
 
         self.root = tk.Tk()
         self.root.title("Backup Manager")
-        self.root.geometry("750x650")
-        self.root.minsize(600, 450)
         theme.apply(self.root)
 
         self.executor = JobExecutor(
@@ -43,6 +41,9 @@ class App:
 
         from .ui.main_frame import MainFrame
         self.main_frame = MainFrame(self.root, self)
+        width = max(750, self.main_frame.width_needed())
+        self.root.geometry(f"{width}x650")
+        self.root.minsize(width, 450)
         # Tk's default for the close button is destroy(): the app quit at once mid-backup.
         self.root.protocol("WM_DELETE_WINDOW", self.main_frame.on_close)
 
