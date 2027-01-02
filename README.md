@@ -171,6 +171,14 @@ files_to_nas:
 
 **`--suffix` versioning depends on rclone being able to list the destination.** rclone 1.70 to at least 1.76 treats a destination folder it failed to list (a dropped SMB connection is enough) as empty: every file in it is copied again over the existing one, and **no suffixed old copy is kept**. For a destination on a network share set `no-traverse: true`, which looks each file up instead of listing the folder (a lookup that fails can still overwrite that one file), and `no-update-dir-modtime: true`, without which every folder's date is rewritten on each run. Reproduced both ways on rclone 1.75.0.
 
+**An empty source fails the job.** rclone calls copying nothing a success, which is what an unmounted share or the wrong cloud account looks like. Before each copy the source is listed, and if it holds nothing at all that command fails. With `parts`, the other folders are still copied.
+
+**With `checksum: true` and a remote source (`drive:`) the copy runs twice**, the second time without `--checksum`. A Google Doc has no size and no checksum, and rclone with `--checksum` takes that as "the same" without looking at the date, so a Doc, Sheet or Slides file was copied once and its later edits never were. The second pass goes by date.
+
+**An empty or missing destination** is filled as usual, with a `[WARN]` at the end: it is right for a new disk, and otherwise means the wrong disk or an unmounted share.
+
+**Items with the same name.** Google Drive allows two files of one name in a folder, and a case-sensitive server two that differ only in capitals. rclone copies one. The job stays green but ends with a `[WARN]` list of what was left out.
+
 Rclone jobs automatically append `--stats 5s --stats-one-line --stats-log-level NOTICE` and `--suffix ".<timestamp>"` for versioning. One-line stats rather than `--progress` because the latter redraws in place with terminal escapes, which the log panel cannot render; `--stats-log-level NOTICE` is required, not cosmetic: stats print at INFO while rclone's default log level is NOTICE, so without it the periodic line never appears. Set `stats`, `stats-one-line`, or `stats-log-level` in a job's `flags` to override any of them.
 
 For remotes that need on-the-fly config (e.g. SFTP):
@@ -293,11 +301,15 @@ If this checkout sits inside a tree one of your own rclone jobs backs up, exclud
 
 Output is flushed on every write, so a cancelled run, a crash, or a killed app still leaves a readable log. Files older than 30 days are pruned at the start of each run (`log_retention_days` on `JobExecutor`). A log that cannot be opened produces a warning and the backup runs anyway.
 
-Note that the transcript includes the command line verbatim, so any credential passed through `rclone_config_create` appears in the log file too.
+Credentials in `rclone_config_create` (`pass`, `token`, `...key`) are written to the transcript as `***`. Logs from before 2027-01-02 have them in the clear.
 
 ### History
 
 Backup history is stored in `backup_history.yaml` (auto-generated, gitignored). It tracks the last success time, last attempt, status, and duration for each job. The GUI displays this as relative time ("2d ago", "18d ago", "Never").
+
+**Done** lasts 24 hours. **Failed** stays until the job succeeds. A run that was cut off (a crash, a power cut) shows as Failed the next time savesheet starts. Only one window can be open per config.
+
+At start the log panel lists what the config file says that would leave something out without an error: two jobs with one id (YAML keeps only the last), a `depends_on` that names no job, and a setting savesheet does not know.
 
 ## Project Structure
 

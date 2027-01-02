@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -102,6 +102,26 @@ class ToolPaths:
     freefile_sync: str = "FreeFileSync.exe"
 
 
+class _Loader(yaml.SafeLoader):
+    """SafeLoader that notes repeated keys. YAML keeps the last one without a word, so a second
+    job given an id already in use makes the first disappear from the list."""
+
+    def __init__(self, stream: Any):
+        super().__init__(stream)
+        self.repeated: list[str] = []
+
+    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Any, Any]:
+        seen = set()
+        for key, _ in node.value:
+            if not isinstance(key, yaml.ScalarNode):
+                continue
+            if key.value in seen:
+                self.repeated.append(f"'{key.value}' is there twice (the second time on line "
+                                     f"{key.start_mark.line + 1}); only the last one is used")
+            seen.add(key.value)
+        return super().construct_mapping(node, deep)
+
+
 class ConfigChanged(OSError):
     """The config file is not the one this window loaded, so saving would undo someone's edit."""
 
@@ -112,16 +132,24 @@ class ConfigManager:
         self.base_dir = config_path.parent
         self.tools = ToolPaths()
         self.jobs: dict[str, Job] = {}
+        # What load() found that would leave something out without an error; the window shows it.
+        self.problems: list[str] = []
         self._raw: dict[str, Any] = {}
         # The file as last read or written here; False until then.
         self._on_disk: bytes | None | bool = False
 
     def load(self) -> None:
+        self.problems = []
         self._on_disk = self._read_disk()
         if self._on_disk is None:
             self._raw = {"tools": {}, "jobs": {}}
             return
-        self._raw = yaml.safe_load(self._on_disk.decode("utf-8")) or {"tools": {}, "jobs": {}}
+        loader = _Loader(self._on_disk.decode("utf-8"))
+        try:
+            self._raw = loader.get_single_data() or {"tools": {}, "jobs": {}}
+        finally:
+            loader.dispose()
+        self.problems += loader.repeated
         tools_data = self._raw.get("tools", {})
         if tools_data:
             self.tools = ToolPaths(
@@ -134,6 +162,23 @@ class ConfigManager:
         self.jobs = {}
         for job_id, job_data in self._raw.get("jobs", {}).items():
             self.jobs[job_id] = self._parse_job(job_id, job_data)
+        known = {f.name for f in fields(Job)} - {"id"}
+        for key in tools_data or {}:
+            if key not in {f.name for f in fields(ToolPaths)}:
+                self.problems.append(f"tools: '{key}' is not a setting and is ignored")
+        for job_id, job in self.jobs.items():
+            for key in self._raw["jobs"][job_id]:
+                if key not in known:
+                    self.problems.append(f"job {job_id}: '{key}' is not a setting and is ignored")
+            for part in job.parts:
+                for key in set(part) - {"source", "destination", "exclude"}:
+                    self.problems.append(f"job {job_id}, a part: '{key}' is not a setting and is ignored")
+            for dep in job.depends_on or []:
+                if dep not in self.jobs:
+                    self.problems.append(f"job {job_id} depends on '{dep}', which is not a job")
+            if job.parts and (job.source or job.destination or job.exclude):
+                self.problems.append(f"job {job_id} has parts, so its own source, destination and "
+                                     "exclude are not used")
 
     def _read_disk(self) -> bytes | None:
         try:

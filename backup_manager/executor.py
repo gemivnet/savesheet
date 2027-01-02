@@ -2,15 +2,16 @@ from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Callable, TextIO
 
 from .config import Job, ToolPaths
-from .utils import console_python, local_exe, resolve_path, windows_safe
+from .utils import console_python, is_remote, local_exe, resolve_path, windows_safe
 
 
 class AdbsyncTreeFilter:
@@ -54,16 +55,52 @@ class MtpFailures:
     (drittich/media-device-copier issue 22, fixed there in 0.8.0).
     """
     LOST = re.compile(r"File will be skipped: (.+)$")
+    # "Copying 12 files...", or a line for one file: "\\Internal Storage\\202611_a\\IMG_1.JPG...skipped"
+    ANY_FILE = re.compile(r"^(Copying [1-9]\d* files|\\.+\.\.\.)")
 
     def __init__(self) -> None:
         self.lost: list[str] = []
+        self.saw_files = False
 
     def __call__(self, line: str) -> str:
+        self.saw_files = self.saw_files or bool(self.ANY_FILE.match(line))
         m = self.LOST.search(line.rstrip("\r\n"))
         # iPhones can list an object with no name at all; there is no file behind it.
         if m and not m.group(1).endswith("\\"):
             self.lost.append(m.group(1))
         return line
+
+
+class RcloneLeftOut:
+    """Collects what rclone skipped because another item in the folder has the same name.
+
+    Google Drive lets two files share a name, and a case-sensitive server two that differ only in
+    capitals. rclone copies one of them, says so in a NOTICE among thousands of lines, and exits 0.
+    """
+    DUPLICATE = re.compile(r"NOTICE: (.+): Duplicate (?:object|directory) found in source - ignoring")
+
+    def __init__(self) -> None:
+        self.names: dict[str, None] = {}   # ordered, and rclone repeats them on each retry
+
+    def __call__(self, line: str) -> str:
+        m = self.DUPLICATE.search(line)
+        if m:
+            self.names[m.group(1)] = None
+        return line
+
+
+# Credentials in "rclone config create <remote> <type> pass=... --obscure".
+_SECRET = r"[\w-]*(?:pass|password|secret|token|key)"
+SECRET_ARG = re.compile(rf'(?<=")({_SECRET}=)[^"]*(?=")|\b({_SECRET}=)(?:"[^"]*"|\S+)|(--{_SECRET} +)(?!--)(?:"[^"]*"|\S+)', re.I)
+SECRET_PAIR = re.compile(rf'(\s{_SECRET} +)(?:"[^"]*"|\S+)', re.I)   # config create also takes "pass value"
+
+
+def without_secrets(cmd: str) -> str:
+    """The command as it may be logged."""
+    def masked(m: re.Match[str]) -> str:
+        return next(g for g in m.groups() if g) + "***"
+    cmd = SECRET_ARG.sub(masked, cmd)
+    return SECRET_PAIR.sub(masked, cmd) if '" config create ' in cmd else cmd
 
 
 class JobExecutor:
@@ -92,6 +129,8 @@ class JobExecutor:
         self._thread: threading.Thread | None = None
         self._log_file: TextIO | None = None
         self._log_path: Path | None = None
+        # rclone command -> (its source, a command listing that, its destination)
+        self._sources: dict[str, tuple[str, str, str]] = {}
 
     @property
     def is_running(self) -> bool:
@@ -121,7 +160,10 @@ class JobExecutor:
             subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
                            capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         else:
-            proc.terminate()
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)   # _start_command gave it its own group
+            except ProcessLookupError:
+                pass
 
     def _execute(self, job: Job) -> None:
         self._open_log(job)
@@ -228,34 +270,62 @@ class JobExecutor:
 
             # A multi-folder rclone job keeps going past a failed folder, so one bad share
             # doesn't leave the others uncopied; the job still fails at the end.
-            keep_going = job.type == "rclone" and len(job.parts) > 1
             failed_parts = 0
+            left_out = RcloneLeftOut()
+            new_dests: list[str] = []
             for cmd in commands:
                 if self._cancel_flag.is_set():
                     self._emit("\n[CANCELLED]\n")
                     self.on_complete(job.id, "failed", int(time.time() - start))
                     return
-                self._emit(f"> {cmd}\n")
+                self._emit(f"> {without_secrets(cmd)}\n")
                 line_filter: Callable[[str], str | None] | None = None
                 if job.type == "adbsync":
                     line_filter = AdbsyncTreeFilter()
                 elif job.type == "mtp":
                     line_filter = MtpFailures()
-                exit_code = self._run_command(cmd, line_filter)
+                elif job.type == "rclone":
+                    line_filter = left_out
+                if cmd in self._sources and self._is_nothing(self._sources[cmd][2]):
+                    new_dests.append(self._sources[cmd][2])
+                if cmd in self._sources and self._is_empty(cmd):
+                    self._emit(f"[ERROR] {self._sources[cmd][0]} is empty, so there was nothing to back up. A share "
+                               "or disk that is not mounted looks like this. If it is meant to be empty, "
+                               "take it out of the job.\n")
+                    exit_code = 1
+                elif self._cancel_flag.is_set():
+                    exit_code = -1
+                else:
+                    exit_code = self._run_command(cmd, line_filter)
                 if exit_code == 0 and isinstance(line_filter, MtpFailures) and line_filter.lost:
                     lost = line_filter.lost
                     self._emit(f"\n[ERROR] {len(lost)} file(s) were not copied from the device:\n"
                                + "".join(f"  {name}\n" for name in lost))
                     exit_code = 1
+                if (exit_code == 0 and isinstance(line_filter, MtpFailures) and not line_filter.saw_files
+                        and "download-files" in cmd):
+                    self._emit("\n[ERROR] The device showed no files at all, so nothing was checked or copied. "
+                               "Unlock it, tap Trust or Allow if it asks, and run the job again. "
+                               "If it really holds no photos, this failure means nothing.\n")
+                    exit_code = 1
                 if exit_code != 0:
                     self._emit(f"\n[FAILED] Exit code: {exit_code}\n")
+                    # Likewise the pass by date after a pass by checksum that one bad file failed.
+                    keep_going = job.type == "rclone" and (len(job.parts) > 1 or cmd in self._sources)
                     if keep_going and not self._cancel_flag.is_set():
                         failed_parts += 1
                         continue
                     self.on_complete(job.id, "failed", int(time.time() - start))
                     return
+            if left_out.names:
+                self._emit(f"\n[WARN] {len(left_out.names)} item(s) were NOT copied, because another in the same "
+                           "folder has the same name. To back up one that matters, rename it:\n"
+                           + "".join(f"  {name}\n" for name in left_out.names))
+            for dest in new_dests:
+                self._emit(f"\n[WARN] {dest} was empty or missing when this started. Right for a new disk or "
+                           "a first run; otherwise check that the usual disk or share is the one connected.\n")
             if failed_parts:
-                self._emit(f"\n[FAILED] {failed_parts} of {len(commands)} folders failed\n")
+                self._emit(f"\n[FAILED] {failed_parts} of {len(commands)} commands failed\n")
                 self.on_complete(job.id, "failed", int(time.time() - start))
                 return
 
@@ -281,19 +351,18 @@ class JobExecutor:
             self._emit(f"\n[ERROR] {e}\n")
             self.on_complete(job.id, "failed", int(time.time() - start))
 
+    def _start_command(self, cmd: str, stderr: int) -> subprocess.Popen[str]:
+        return subprocess.Popen(cmd, shell=True, stdout=subprocess.PIPE, stderr=stderr, text=True,
+                                cwd=str(self.base_dir), encoding="utf-8", errors="replace",
+                                start_new_session=os.name != "nt")
+
     def _run_command(self, cmd: str, line_filter: Callable[[str], str | None] | None = None) -> int:
         try:
-            self._process = subprocess.Popen(
-                cmd,
-                shell=True,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                cwd=str(self.base_dir),
-                encoding="utf-8",
-                errors="replace",
-            )
+            self._process = self._start_command(cmd, stderr=subprocess.STDOUT)
             assert self._process.stdout is not None
+            if self._cancel_flag.is_set():   # Stop was pressed while it was starting
+                self._kill_tree(self._process)
+                return -1
             for line in self._process.stdout:
                 if self._cancel_flag.is_set():
                     self._kill_tree(self._process)
@@ -310,6 +379,45 @@ class JobExecutor:
             return -1
         finally:
             self._process = None
+
+    def _is_empty(self, cmd: str) -> bool:
+        """True if the folder an rclone command reads holds nothing at all. rclone calls copying
+        nothing a success, and that is what an unmounted share, a wrong drive letter's empty
+        folder or the wrong cloud account looks like. Anything unreadable is left to rclone,
+        which fails on it and says why."""
+        source, listing, _ = self._sources[cmd]
+        try:
+            if not is_remote(source):
+                with os.scandir(source) as entries:
+                    return next(entries, None) is None
+            # Held in _process so that Stop ends it like any other command.
+            proc = self._process = self._start_command(listing, stderr=subprocess.DEVNULL)
+            limit = threading.Timer(120, self._kill_tree, [proc])
+            limit.daemon = True   # closing the window must not wait for it
+            limit.start()
+            try:
+                if self._cancel_flag.is_set():
+                    self._kill_tree(proc)
+                listed = proc.communicate()[0]
+            finally:
+                limit.cancel()
+                self._process = None
+            return proc.returncode == 0 and not listed.strip()
+        except OSError:
+            return False
+
+    @staticmethod
+    def _is_nothing(dest: str) -> bool:
+        """True if a folder on a disk or share is empty or not there."""
+        if is_remote(dest):
+            return False
+        try:
+            with os.scandir(dest) as entries:
+                return next(entries, None) is None
+        except FileNotFoundError:
+            return True
+        except OSError:
+            return False
 
     def _build_commands(self, job: Job) -> list[str]:
         builders = {
@@ -395,17 +503,33 @@ class JobExecutor:
         # Run rclone from a copy on C:, not from the share: see local_exe.
         rclone = str(local_exe(Path(self._resolve(self.tools.rclone))))
         commands = []
+        self._sources = {}
         if job.rclone_config_create:
             commands.append(f'"{rclone}" config create {job.rclone_config_create}')
 
-        timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        now = datetime.now()
+        timestamp = now.strftime("%Y%m%d-%H%M%S")
+        # A second pass needs its own: with the same one it would rename a file that was edited
+        # in between onto the old version the first pass had just put aside.
+        later = (now + timedelta(seconds=1)).strftime("%Y%m%d-%H%M%S")
         # A job either has one source/destination or a list of parts (several folders in
         # one job); each part becomes its own rclone command with the job's flags.
         targets = job.parts or [{"source": job.source, "destination": job.destination,
                                  "exclude": job.exclude}]
         for target in targets:
-            commands.append(self._rclone_command(job, rclone, timestamp, target["source"],
-                                                 target["destination"], target.get("exclude") or []))
+            cmd = self._rclone_command(job, rclone, timestamp, target["source"],
+                                       target["destination"], target.get("exclude") or [])
+            # The job's own flags, because a remote may need one to connect.
+            listing = " ".join([f'"{rclone}" lsf --max-depth 1 "{target["source"]}"',
+                                *self._rclone_flags(job)])
+            self._sources[cmd] = (target["source"], listing, target["destination"])
+            commands.append(cmd)
+            if job.flags.get("checksum") is True and is_remote(target["source"]):
+                # A Google Doc has no size and no checksum, and with --checksum rclone calls that
+                # "the same" and never looks at the date: each Doc, Sheet and Slides file was copied
+                # once and no later edit ever reached the backup. A second pass goes by date.
+                commands.append(cmd.replace(" --checksum", "")
+                                .replace(f'--suffix ".{timestamp}"', f'--suffix ".{later}"'))
         return commands
 
     def _rclone_command(self, job: Job, rclone: str, timestamp: str, source: str, dest: str,
@@ -439,12 +563,18 @@ class JobExecutor:
         parts.append("--suffix-keep-extension")
         for exc in excludes:
             parts.append(f'--exclude "{exc}"')
+        parts += self._rclone_flags(job)
+        return " ".join(parts)
+
+    @staticmethod
+    def _rclone_flags(job: Job) -> list[str]:
+        parts = []
         for key, value in job.flags.items():
             if isinstance(value, bool) and value:
                 parts.append(f"--{key}")
             elif not isinstance(value, bool):
                 parts.append(f"--{key} {value}")
-        return " ".join(parts)
+        return parts
 
     def _build_ffs(self, job: Job) -> list[str]:
         ffs = self._resolve(self.tools.freefile_sync)

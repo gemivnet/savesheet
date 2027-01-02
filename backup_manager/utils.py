@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import IO
 
 
 def console_python() -> str:
@@ -64,12 +67,39 @@ def local_exe(path: Path) -> Path:
         return path
 
 
+def lock_instance(config_path: Path) -> IO[str] | None:
+    """Claim this config for one window; None if another savesheet already has it open.
+
+    Two windows each run their own queue, so the same backup could run twice at once: two
+    adbsync or iOS backups writing one folder. Keep the returned file open; Windows drops the
+    lock when the process ends, however it ends. The lock file is on the PC, not the share.
+    """
+    key = hashlib.sha256(str(config_path.resolve()).lower().encode()).hexdigest()[:16]
+    f = open(Path(tempfile.gettempdir()) / f"savesheet-{key}.lock", "a")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
 def resolve_path(path: str, base_dir: Path) -> Path:
     """Resolve a path that may be relative to base_dir, or absolute."""
     p = Path(path)
     if p.is_absolute():
         return p
     return base_dir / p
+
+
+def is_remote(path: str) -> bool:
+    """True for an rclone remote ("drive:", "drive:Folder"), not a folder or a drive letter."""
+    return re.match(r"[\w.+@ -]{2,}:", path) is not None
 
 
 # Freshness is a rolling 24-hour window: a job stays green for a full day after its last

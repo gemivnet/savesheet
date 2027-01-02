@@ -173,64 +173,38 @@ class MainFrame(ttk.Frame):
         self._clear_queue_btn.configure(state=tk.NORMAL if n else tk.DISABLED)
 
     def _build_job_rows(self) -> None:
-
         groups = self.app.config_mgr.get_jobs_by_group()
-        group_labels = {"device": "Devices", "sync": "Sync"}
-
-        for group_key in ["device", "sync"]:
+        labels = {"device": "Devices", "sync": "Sync"}
+        for group_key in ["device", "sync", *(g for g in groups if g not in ("device", "sync"))]:
             jobs = groups.get(group_key, [])
             if not jobs:
                 continue
-            label = group_labels.get(group_key, group_key.capitalize())
-            group_node = self.tree.insert("", tk.END, text=label, tags=("group",), open=True)
-
-            for job in jobs:
-                history = self.app.history_mgr.get(job.id)
-                from ..utils import is_fresh, relative_time
-                last = relative_time(history.last_success)
-                status = "Idle"
-                tag = "idle"
-                # Recent enough, whichever session ran it: restarting the app does not make a
-                # 13-minute-old backup stale, and leaving it open does not keep an old one fresh.
-                if self.app.job_changed(job):
-                    # Edited since it last succeeded (settings, code or scripts): it counts
-                    # as never run until it succeeds in its new form (George, 2026-11-12).
-                    status = "Re-run"
-                    tag = "changed"
-                    last = "Never (changed)"
-                elif is_fresh(history.last_attempt):
-                    if history.last_status == "success":
-                        status = "Done"
-                        tag = "success"
-                    elif history.last_status == "failed":
-                        status = "Failed"
-                        tag = "failed"
-
-                item_id = self.tree.insert(
-                    group_node, tk.END, text=f"  {job.name}",
-                    values=(status, last), tags=(tag,)
-                )
-                self._job_items[job.id] = item_id
-
-        # Also handle any unknown groups
-        for group_key, jobs in groups.items():
-            if group_key in ("device", "sync"):
-                continue
             # Archived jobs start collapsed: they are kept for the record, not run (George 2026-11-12).
-            group_node = self.tree.insert("", tk.END, text=group_key.capitalize(), tags=("group",),
-                                          open=group_key != "archived")
+            group_node = self.tree.insert("", tk.END, text=labels.get(group_key, group_key.capitalize()),
+                                          tags=("group",), open=group_key != "archived")
             for job in jobs:
-                history = self.app.history_mgr.get(job.id)
-                from ..utils import relative_time
-                last = relative_time(history.last_success)
-                status, tag = "Idle", "idle"
-                if self.app.job_changed(job):
-                    status, tag, last = "Re-run", "changed", "Never (changed)"
-                item_id = self.tree.insert(
-                    group_node, tk.END, text=f"  {job.name}",
-                    values=(status, last), tags=(tag,)
-                )
-                self._job_items[job.id] = item_id
+                status, last, tag = self._job_status(job)
+                self._job_items[job.id] = self.tree.insert(
+                    group_node, tk.END, text=f"  {job.name}", values=(status, last), tags=(tag,))
+
+    def _job_status(self, job) -> tuple[str, str, str]:
+        """(status, last backup, tag) for a job's row."""
+        from ..utils import is_fresh, relative_time
+        history = self.app.history_mgr.get(job.id)
+        last = relative_time(history.last_success)
+        if history.last_status == "failed":
+            # Until it succeeds, however long ago: after a day it used to turn back to "Idle",
+            # and a weekend's failed backup looked like one that had simply not been run.
+            return "Failed", last, "failed"
+        if self.app.job_changed(job):
+            # Edited since it last succeeded (settings, code or scripts): it counts
+            # as never run until it succeeds in its new form (George, 2026-11-12).
+            return "Re-run", "Never (changed)", "changed"
+        # Recent enough, whichever session ran it: restarting the app does not make a
+        # 13-minute-old backup stale, and leaving it open does not keep an old one fresh.
+        if history.last_status == "success" and is_fresh(history.last_attempt):
+            return "Done", last, "success"
+        return "Idle", last, "idle"
 
     def _get_selected_job_id(self) -> str | None:
         selection = self.tree.selection()

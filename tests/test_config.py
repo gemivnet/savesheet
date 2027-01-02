@@ -85,5 +85,35 @@ class Save(unittest.TestCase):
         self.assertEqual(cm.jobs["job1"].destination, "b")
 
 
+class Problems(unittest.TestCase):
+    """What the file says that would leave something out of the backups without an error."""
+
+    def problems(self, text):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "backup_config.yaml"
+            path.write_text(text, encoding="utf-8")
+            cm = ConfigManager(path)
+            cm.load()
+            return " | ".join(cm.problems)
+
+    def test_two_jobs_with_one_id(self):
+        said = self.problems("jobs:\n  docs: {type: rclone, source: a, destination: b}\n"
+                             "  docs: {type: rclone, source: c, destination: d}\n")
+        self.assertIn("'docs' is there twice (the second time on line 3)", said)
+
+    def test_a_dependency_and_a_setting_that_do_not_exist(self):
+        said = self.problems("jobs:\n  a: {type: rclone, source: x, destination: y, depends_on: [b], exlude: [z]}\n")
+        self.assertIn("depends on 'b'", said)
+        self.assertIn("'exlude' is not a setting", said)
+
+    def test_a_misspelt_setting_in_a_part(self):
+        said = self.problems("jobs:\n  a: {type: rclone, parts: [{source: x, destination: y, exclud: [z]}]}\n")
+        self.assertIn("'exclud' is not a setting", said)
+
+    def test_the_example_has_none(self):
+        example = Path(__file__).resolve().parent.parent / "backup_config.example.yaml"
+        self.assertEqual(self.problems(example.read_text(encoding="utf-8")), "")
+
+
 if __name__ == "__main__":
     unittest.main()

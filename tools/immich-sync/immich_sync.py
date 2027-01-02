@@ -233,13 +233,23 @@ def open_state():
 
 # ---------------------------------------------------------------- scan
 
-def walk(rules):
+def walk(rules, unlisted):
+    """Every photo and video path. Folders that cannot be listed go in `unlisted`; os.walk
+    itself skips them without a word."""
     root = Path(rules["root"])
+
+    def excluded(rel_dir):
+        return (match(rel_dir + "/", rules["exclude"])
+                and not match(rel_dir + "/", rules.get("exclude_except", [])))
+
+    def note(error):
+        if not excluded(Path(error.filename).relative_to(root).as_posix()):
+            unlisted.append(error)
+
     for top in rules["include"]:
-        for dirpath, dirs, files in os.walk(root / top):
+        for dirpath, dirs, files in os.walk(root / top, onerror=note):
             rel_dir = Path(dirpath).relative_to(root).as_posix()
-            if (match(rel_dir + "/", rules["exclude"])
-                    and not match(rel_dir + "/", rules.get("exclude_except", []))):
+            if excluded(rel_dir):
                 dirs[:] = []
                 continue
             for f in files:
@@ -281,8 +291,13 @@ def read_capture(path, is_video):
 
 
 def scan(rules, db):
+    """Returns the number of files that could not be read: they reach neither Immich nor, if the
+    disk is failing, any later backup."""
     root = Path(rules["root"])
-    paths = list(walk(rules))
+    unlisted = []
+    paths = list(walk(rules, unlisted))
+    for e in unlisted:
+        log(f"cannot list {e.filename}: {e}")
     log(f"scan: {len(paths)} candidate files")
     known = {p: (s, m, h, cr) for p, s, m, h, cr in
              db.execute("SELECT path, size, mtime, sha1, capture_read FROM files")}
@@ -304,7 +319,7 @@ def scan(rules, db):
             log(f"unreadable {rel}: {e}")
             return None
 
-    done = 0
+    done = unreadable = 0
     with ThreadPoolExecutor(8) as ex:
         for r in ex.map(work, todo):
             if r:
@@ -312,15 +327,21 @@ def scan(rules, db):
                               VALUES(?,?,?,?,?,1) ON CONFLICT(path) DO UPDATE SET
                               size=excluded.size, mtime=excluded.mtime, sha1=excluded.sha1,
                               capture=excluded.capture, capture_read=1""", r)
+            else:
+                unreadable += 1
             done += 1
             if done % 5000 == 0:
                 db.commit()
                 log(f"scan: {done}/{len(todo)}")
     present = set(paths)
-    gone = [p for p in known if p not in present]
+    # A folder that could not be listed is not gone; forgetting it would fetch it all again.
+    gone = [] if unlisted else [p for p in known if p not in present]
     db.executemany("DELETE FROM files WHERE path=?", [(p,) for p in gone])
     db.commit()
-    return paths
+    unreadable += len(unlisted)
+    if unreadable:
+        log(f"scan: FAILED - {unreadable} files or folders could not be read (listed above)")
+    return unreadable
 
 
 # ---------------------------------------------------------------- date sources
@@ -1258,7 +1279,7 @@ def main():
     # steps that protect data (backfill, db-backup) run before sync and fix-dates: an API
     # error there ends the run (Immich.call exits on a 4xx), and it must not cost the copies.
     if a.command in ("scan", "backfill", "all"):
-        scan(rules, db)
+        failures += scan(rules, db)
     if a.command in ("backfill", "all"):
         failures += cmd_backfill(rules, db, clients, a.dry_run)
     if a.command in ("db-backup", "all"):
@@ -1271,7 +1292,7 @@ def main():
         cmd_report(api)
     if failures:
         # Fail the savesheet job: a photo or dump that didn't make it into Files is not backed up.
-        raise SystemExit(f"{failures} upload/backfill/db-backup failure(s); see the log above")
+        raise SystemExit(f"{failures} scan/upload/backfill/db-backup failure(s); see the log above")
 
 
 if __name__ == "__main__":

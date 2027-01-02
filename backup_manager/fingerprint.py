@@ -27,6 +27,7 @@ from pathlib import Path, PureWindowsPath
 import yaml
 
 from .config import Job
+from .utils import is_remote
 
 # Bump a type's number whenever its command builder (executor.py) or a helper it runs changes
 # behaviour, so every job of that type shows as needing a run.
@@ -55,6 +56,16 @@ def _file_digest(path: Path) -> str:
         return "missing"
 
 
+def logic_version(job: Job) -> int | str:
+    version = JOB_LOGIC_VERSION.get(job.type, 1)
+    # 2027-01-02: a second pass by date follows --checksum from a remote source (executor._build_rclone).
+    # Only those jobs changed, so only they show Re-run.
+    if job.type == "rclone" and job.flags.get("checksum") is True and any(
+            is_remote(p["source"]) for p in job.parts or [{"source": job.source}]):
+        return f"{version}-dates"
+    return version
+
+
 def job_fingerprint(job: Job, base_dir: Path) -> str:
     settings = {k: v for k, v in job.to_dict().items() if k not in IGNORED_FIELDS}
     files: dict[str, str] = {}
@@ -69,7 +80,7 @@ def job_fingerprint(job: Job, base_dir: Path) -> str:
             for sib in sorted((base_dir / parent).glob(Path(rel).stem + ".*")):
                 if sib.suffix.lower() in (".py", ".ps1") and sib.name != Path(rel).name:
                     files[(parent / sib.name).as_posix()] = _file_digest(sib)
-    blob = json.dumps({"settings": settings, "logic": JOB_LOGIC_VERSION.get(job.type, 1),
+    blob = json.dumps({"settings": settings, "logic": logic_version(job),
                        "files": files}, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 

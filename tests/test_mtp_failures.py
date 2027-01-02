@@ -23,7 +23,7 @@ class MtpFailures(unittest.TestCase):
             printed.write_text(text + "Done, copied 0B, skipped 0B\n", encoding="utf-8")
             out, done = [], []
             ex = JobExecutor(ToolPaths(), Path(tmp), out.append, lambda *a: done.append(a[1]))
-            with mock.patch.object(ex, "_build_commands", return_value=[f"cat {shlex.quote(str(printed))}"]):
+            with mock.patch.object(ex, "_build_commands", return_value=[f": download-files; cat {shlex.quote(str(printed))}"]):
                 ex._execute(Job(id="tablet", name="Tablet", type=job_type))
             return done, "".join(out)
 
@@ -38,6 +38,14 @@ class MtpFailures(unittest.TestCase):
 
     def test_a_nameless_device_object_is_not_a_lost_file(self):
         self.assertEqual(self.run_output(OK + NAMELESS)[0], ["success"])
+
+    def test_a_locked_phone_that_shows_no_files_is_a_failure(self):
+        done, out = self.run_output("Found 0 subfolders.\nCopying 0 files...\n")
+        self.assertEqual(done, ["failed"])
+        self.assertIn("no files at all", out)
+
+    def test_an_empty_folder_beside_full_ones_is_fine(self):
+        self.assertEqual(self.run_output("Copying 1 files...\n" + OK + "Copying 0 files...\n")[0], ["success"])
 
     def test_other_job_types_are_not_judged_by_their_output(self):
         self.assertEqual(self.run_output(LOST.format("a.jpg"), "script")[0], ["success"])

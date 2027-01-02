@@ -22,6 +22,17 @@ def main() -> None:
         )
         sys.exit(1)
 
+    from .utils import lock_instance
+    try:
+        lock = lock_instance(config_path)
+    except OSError:
+        lock = True  # nowhere to put the lock file: no reason not to start
+    if lock is None:
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showinfo("Backup Manager", "savesheet is already open.")
+        sys.exit(0)
+
     try:
         from .app import App
         app = App(config_path)

@@ -1,6 +1,7 @@
 import builtins
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -53,19 +54,47 @@ class History(unittest.TestCase):
                          {"a": "success", "b": "success", "c": "failed"})
 
 
+    def test_load_survives_a_damaged_file(self):
+        m = HistoryManager(self.path)
+        self.path.write_text("good:\n  last_status: ok\nbad: just a string\n", encoding="utf-8")
+        m.load()
+        self.assertEqual(m.get("good").last_status, "ok")
+        self.assertEqual(m.get("bad").last_status, "never")
+        for damaged in ("- a\n- b\n", "a: [unclosed\n"):
+            self.path.write_text(damaged, encoding="utf-8")
+            m.load()
+
+    def test_a_run_that_was_cut_off_shows_as_failed_at_the_next_start(self):
+        h = HistoryManager(self.path)
+        h.record("a", "success", 12)
+        good = h.get("a").last_success
+        h.start("a")                          # the PC dies here
+        again = HistoryManager(self.path)
+        again.load()
+        self.assertEqual(again.get("a").last_status, "failed")
+        self.assertEqual(again.get("a").last_success, good)
+
+    def test_a_run_that_ends_is_not_seen_as_cut_off(self):
+        h = HistoryManager(self.path)
+        h.start("a")
+        h.record("a", "success", 1)
+        again = HistoryManager(self.path)
+        again.load()
+        self.assertEqual(again.get("a").last_status, "success")
+
+    def test_a_second_window_does_not_put_back_an_older_success(self):
+        h = HistoryManager(self.path)
+        h.record("a", "success", 1)
+        other = HistoryManager(self.path)
+        other.load()
+        with mock.patch("backup_manager.history.datetime") as later:
+            later.now.return_value = datetime.now(timezone.utc) + timedelta(minutes=5)
+            h.record("a", "failed", 1)
+        other.record("b", "success", 1)
+        again = HistoryManager(self.path)
+        again.load()
+        self.assertEqual({j: again.get(j).last_status for j in "ab"}, {"a": "failed", "b": "success"})
+
+
 if __name__ == "__main__":
     unittest.main()
-
-
-def test_load_survives_damaged_file(tmp_path):
-    from backup_manager.history import HistoryManager
-    p = tmp_path / "h.yaml"
-    p.write_text("good:\n  last_status: ok\nbad: just a string\n", encoding="utf-8")
-    m = HistoryManager(p)
-    m.load()
-    assert m.get("good").last_status == "ok"
-    assert m.get("bad").last_status == "never"
-    p.write_text("- a\n- b\n", encoding="utf-8")
-    m.load()
-    p.write_text("a: [unclosed\n", encoding="utf-8")
-    m.load()

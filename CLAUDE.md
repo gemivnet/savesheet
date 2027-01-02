@@ -40,6 +40,10 @@ job runs** (`adb_pull`, `adb_root`, `adb_verify`, `card_conflicts`, `newest_copy
   supposed to only get cheaper", 2026-11-12).
 - Green means the job's last success was within a rolling 24 hours (`utils.is_fresh`), not "today",
   and the Depends On warning uses the same window. Keep the two in step.
+- Exit code 0 is not proof of a backup. rclone and MediaDeviceCopier both exit 0 after copying nothing, so an empty
+  source fails (`_is_empty`), as does a phone that shows no files. `--checksum` never sees an edited Google Doc, so a
+  remote source gets a second pass without it. Test a new job type with an empty, unreadable and half-written source.
+- Tests are `unittest` classes: CI does not run a bare `def test_x(tmp_path)`.
 - Glacier uses the write-only IAM user `glacier-writer`, whose key is in `.env` as `RCLONE_CONFIG_GLACIER_*`
   (see `tools/glacier/`). Never put an admin AWS key back in `.env`. After each yearly run, seal the new
   bucket with `tools/glacier/glacier_seal.sh` (needs a root `aws login`). Details: the wiki's `backups.md`.

@@ -1,4 +1,5 @@
 import sys
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -102,3 +103,27 @@ class LocalExe(unittest.TestCase):
         p = Path("/some/rclone")
         with mock.patch.object(utils.os, "name", "posix"):
             self.assertEqual(utils.local_exe(p), p)
+
+
+class LockInstance(unittest.TestCase):
+    def test_one_window_per_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "backup_config.yaml"
+            first = utils.lock_instance(config)
+            self.addCleanup(first.close)
+            self.assertIsNone(utils.lock_instance(config))
+            other = utils.lock_instance(Path(tmp) / "other.yaml")
+            self.assertIsNotNone(other)
+            other.close()
+            first.close()
+            again = utils.lock_instance(config)
+            self.assertIsNotNone(again)
+            again.close()
+
+
+class IsRemote(unittest.TestCase):
+    def test_drive_letters_and_shares_are_not_remotes(self):
+        for path in ("G:\\Files", "D:/Mirror", "\\\\server\\nas", "/srv/data", ""):
+            self.assertFalse(utils.is_remote(path), path)
+        for path in ("drive:", "drive:Mirror", "my-remote_2:/home/root"):
+            self.assertTrue(utils.is_remote(path), path)

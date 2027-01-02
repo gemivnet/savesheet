@@ -41,6 +41,8 @@ class App:
 
         from .ui.main_frame import MainFrame
         self.main_frame = MainFrame(self.root, self)
+        for problem in self.config_mgr.problems:
+            self.main_frame.append_log(f"[WARN] {self.config_mgr.config_path.name}: {problem}\n")
         width = max(750, self.main_frame.width_needed())
         self.root.geometry(f"{width}x650")
         self.root.minsize(width, 450)
@@ -71,6 +73,10 @@ class App:
 
     def run_job(self, job: Job) -> None:
         self._run_fingerprints[job.id] = job_fingerprint(job, self.base_dir)
+        try:
+            self.history_mgr.start(job.id)
+        except OSError as e:
+            self._on_output(f"[WARN] Could not note the start of this run in the history ({e})\n")
         self.executor.run_job(job)
 
     def job_changed(self, job: Job) -> bool:
